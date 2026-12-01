@@ -46,14 +46,14 @@
   var T = [];
 
   /* ============================== زرماکارون (B2C) ============================== */
-  // زرماکارون گندم را خودش آرد می‌کند: برنامه از موجودی گندم شروع می‌شود (ماده کلیدی) و آرد/سمولینا مواد نیمه‌ساخته‌اند
-  var WHEAT = { name: 'گندم دوروم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 260000, key: true };
-  var SEMOLINA = { name: 'سمولینا دوروم', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 330000, ratio: 0.7, madeFrom: { spec: WHEAT, ratio: 1.33 } };
-  var PASTA_FLOUR = { name: 'آرد ستاره ماکارونی', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 280000, ratio: 0.3, madeFrom: { spec: WHEAT, ratio: 1.3 } };
+  // زرماکارون فقط ماکارونی تولید می‌کند؛ ماده اولیه کلیدی آرد است: سمولینا از آرد زر و آرد ستاره از مهستان
+  // زنجیره گندم هلدینگ: گندم (آرد زر و مهستان) ← آرد ← ماکارونی (زرماکارون)
+  var SEMOLINA = { name: 'سمولینا دوروم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 330000, ratio: 0.7, key: true, internal: { company: 'ARZ', product: 'ICF-101' } };
+  var PASTA_FLOUR = { name: 'آرد ستاره ماکارونی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 280000, ratio: 0.3, key: true, internal: { company: 'MHS', product: 'ICM-101' } };
   var CELLO = { name: 'سلفون چاپی ماکارونی', type: 'بسته‌بندی', uom: 'کیلوگرم', cost: 2600000, ratio: 0.012 };
   T.push({
     id: 'zarmacaron', code: 'ZMC', name: 'ماکارونی و پاستا', company: 'زرماکارون', model: 'B2C', icon: 'layers', grad: 'linear-gradient(135deg,#f59e0b,#ea580c)',
-    plan: { mode: 'supply', anchors: ['گندم'] },
+    plan: { mode: 'supply', anchors: ['سمولینا', 'آرد'] },
     plants: [{ name: 'کارخانه زرماکارون', site: 'زرماکارون' }],
     channels: B2C_CHANNELS, regions: BRANCHES,
     sharedMaterials: PACK_B2C,
@@ -93,21 +93,12 @@
         events: { ramadan: 0.45, muharram: 0.3 },
         lines: ['خط پاستای ویژه'],
         materials: [PASTA_FLOUR, CELLO]
-      },
-      {
-        code: 'FCK', name: 'آرد و پودر کیک', uom: 'کارتن', kg: [8, 10],
-        items: ['آرد سفید ۱ کیلویی', 'آرد سبوس‌دار ۱ کیلویی', 'پودر کیک وانیلی', 'پودر کیک شکلاتی'],
-        price: [6e6, 1.3e7], cost: [0.72, 0.82], volume: [800, 5000], uph: [150, 300], shelfLife: 270,
-        season: [1.0, 0.85, 0.85, 0.85, 0.85, 0.9, 1.0, 1.05, 1.1, 1.1, 1.05, 1.45],
-        events: { ramadan: 0.3, muharram: 0.35 },
-        lines: ['خط بسته‌بندی آرد و پودر'],
-        materials: [{ name: 'آرد قنادی', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 300000, ratio: 0.85, madeFrom: { spec: WHEAT, ratio: 1.35 } }, { name: 'شکر', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 650000, ratio: 0.12 }]
       }
     ]
   });
 
   /* ============================== زرکام (B2C کانفکشنری) ============================== */
-  var CAKE_FLOUR = { name: 'آرد قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.38, internal: { company: 'ARZ', product: 'ICF-103' } };
+  var CAKE_FLOUR = { name: 'آرد قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.38, internal: { company: 'ARZ', product: 'ICF-102' } };
   var GLUCOSE = { name: 'گلوکز مایع', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 620000, ratio: 0.08, internal: { company: 'ZNM', product: 'ICZ-101' } };
   var STARCH = { name: 'نشاسته ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 560000, ratio: 0.05, internal: { company: 'ZNM', product: 'ICZ-102' } };
   var SHORT = { name: 'روغن قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 1700000, ratio: 0.16, internal: { company: 'ROG', product: 'ICO-101' } };
@@ -165,7 +156,7 @@
         season: [1.0, 0.95, 0.95, 1.0, 1.05, 1.05, 1.1, 1.0, 0.95, 0.95, 0.95, 1.05],
         events: { ramadan: 0.25, muharram: 0 },
         lines: ['خط بیسکویت تونلی'],
-        materials: [{ name: 'آرد قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.62, internal: { company: 'ARZ', product: 'ICF-103' } }, SHORT, FOIL]
+        materials: [{ name: 'آرد قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.62, internal: { company: 'ARZ', product: 'ICF-102' } }, SHORT, FOIL]
       }
     ]
   });
@@ -203,8 +194,8 @@
         materials: [{ name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000, ratio: 1.3 }]
       },
       {
-        code: 'ICF', name: 'آرد درون‌گروهی', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [2650, 1150, 340], bulk: true,
-        items: ['سمولینا دوروم', 'آرد ستاره ماکارونی', 'آرد قنادی'],
+        code: 'ICF', name: 'آرد درون‌گروهی', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [2650, 340], bulk: true,
+        items: ['سمولینا دوروم', 'آرد قنادی'],
         price: [2.9e8, 3.5e8], cost: [0.84, 0.9], volume: [600, 3200], uph: [8, 16], shelfLife: 120,
         season: [0.95, 0.95, 0.95, 0.9, 0.9, 0.95, 1.1, 1.05, 1.05, 1.05, 1.0, 1.15],
         events: { ramadan: 0.12, muharram: 0.3 },
@@ -219,15 +210,6 @@
         events: {},
         lines: ['آسیاب ۱'],
         materials: [JUMBO]
-      },
-      {
-        code: 'ICB', name: 'سبوس درون‌گروهی', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [620], bulk: true, byproduct: true,
-        items: ['سبوس خوراک دام'],
-        price: [1.1e8, 1.3e8], cost: [0.6, 0.7], volume: [400, 900], uph: [5, 10], shelfLife: 120,
-        season: [1.1, 1.0, 0.95, 0.95, 0.9, 0.95, 1.0, 1.0, 1.0, 1.0, 1.05, 1.15],
-        events: {},
-        lines: ['آسیاب ۲'],
-        materials: []
       }
     ]
   });
@@ -285,8 +267,8 @@
         materials: [JUMBO]
       },
       {
-        code: 'ICZ', name: 'فروش درون‌گروهی ذرت', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [60, 6, 1460, 380], bulk: true,
-        items: ['گلوکز مایع (درون‌گروهی)', 'نشاسته ذرت (درون‌گروهی)', 'جوانه ذرت', 'گلوتن فید'],
+        code: 'ICZ', name: 'فروش درون‌گروهی ذرت', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [60, 6, 1460], bulk: true,
+        items: ['گلوکز مایع (درون‌گروهی)', 'نشاسته ذرت (درون‌گروهی)', 'جوانه ذرت'],
         price: [2e8, 6.2e8], cost: [0.7, 0.82], volume: [60, 700], uph: [2, 6], shelfLife: 180,
         season: [1.1, 0.9, 0.9, 0.9, 0.9, 1.0, 1.15, 1.05, 1.0, 1.0, 1.05, 1.2],
         events: { ramadan: 0.1, muharram: 0 },
@@ -329,8 +311,8 @@
         materials: [JUMBO]
       },
       {
-        code: 'ICO', name: 'فروش درون‌گروهی روغن', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [115, 340], bulk: true,
-        items: ['روغن قنادی', 'کنجاله جوانه ذرت (درون‌گروهی)'],
+        code: 'ICO', name: 'فروش درون‌گروهی روغن', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [115], bulk: true,
+        items: ['روغن قنادی'],
         price: [2.6e8, 1.8e9], cost: [0.75, 0.86], volume: [60, 500], uph: [1, 4], shelfLife: 270,
         season: [1.1, 0.9, 0.9, 0.9, 0.9, 1.0, 1.2, 1.05, 1.0, 1.0, 1.05, 1.2],
         events: { ramadan: 0.15, muharram: 0 },
@@ -340,56 +322,56 @@
     ]
   });
 
-  /* ============================== مهستان (B2B) ============================== */
-  // فرض اولیه: تولید خوراک دام و طیور و مصرف‌کننده فرآورده‌های جانبی گروه — در کالیبراسیون تأیید یا اصلاح می‌شود
+  /* ============================== مهستان (B2B آسیاب گندم) ============================== */
+  // مثل آرد زر، گندم‌محور: موجودی گندم سقف تناژ آرد را می‌سازد؛ آرد ستاره ماکارونی را به زرماکارون می‌فروشد
   T.push({
-    plan: { mode: 'demand' },
-    id: 'mahestan', code: 'MHS', name: 'خوراک دام و طیور', company: 'مهستان', model: 'B2B', icon: 'factory', grad: 'linear-gradient(135deg,#34d399,#0f766e)',
-    plants: [{ name: 'کارخانه مهستان', site: 'مهستان' }],
+    plan: { mode: 'supply', anchors: ['گندم'] },
+    id: 'mahestan', code: 'MHS', name: 'گندم و آرد', company: 'مهستان', model: 'B2B', icon: 'stack', grad: 'linear-gradient(135deg,#34d399,#0f766e)',
+    plants: [{ name: 'کارخانه آرد مهستان', site: 'مهستان' }],
     channels: [
-      { code: 'PF', name: 'مرغداری‌ها', prefix: 'مرغداری', count: 6, discount: 0.03 },
-      { code: 'DF', name: 'دامداری‌های صنعتی', prefix: 'دامداری', count: 5, discount: 0.03 },
-      { code: 'CO', name: 'تعاونی‌ها و عاملان', prefix: 'تعاونی', count: 4, discount: 0.05 }
+      { code: 'BK', name: 'نانوایی و اتحادیه‌ها', prefix: 'اتحادیه نانوایان', count: 5, discount: 0.02 },
+      { code: 'IN', name: 'صنایع غذایی', prefix: 'صنایع غذایی', count: 4, discount: 0.04 },
+      { code: 'LV', name: 'دامداری و خوراک دام', prefix: 'دامداری', count: 3, discount: 0.03 },
+      { code: 'IC', name: 'فروش درون‌گروهی', internal: true, discount: 0 }
     ],
     regions: AREAS,
     sharedMaterials: [],
     families: [
       {
-        code: 'PLT', name: 'خوراک طیور', uom: 'تن', kg: [1000, 1000], bulk: true,
-        items: ['خوراک مرغ گوشتی آغازین', 'خوراک مرغ گوشتی رشد', 'خوراک مرغ تخم‌گذار'],
-        price: [2.4e8, 3.2e8], cost: [0.84, 0.9], volume: [600, 2400], uph: [10, 20], shelfLife: 60,
-        season: [1.0, 0.95, 0.95, 0.9, 0.9, 0.95, 1.0, 1.05, 1.05, 1.05, 1.05, 1.15],
-        events: { ramadan: 0.12, muharram: 0.2 },
-        lines: ['خط پلت ۱', 'خط پلت ۲'],
-        materials: [
-          { name: 'ذرت دانه‌ای', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 200000, ratio: 0.58 },
-          { name: 'کنجاله سویا وارداتی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.2 },
-          { name: 'کنجاله جوانه ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 240000, ratio: 0.08, internal: { company: 'ROG', product: 'ICO-102' } },
-          { name: 'گلوتن فید', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 180000, ratio: 0.06, internal: { company: 'ZNM', product: 'ICZ-104' } }
-        ]
+        code: 'BAK', name: 'آرد خبازی', uom: 'کیسه', kg: [40, 40],
+        items: ['آرد نان تافتون', 'آرد نان بربری', 'آرد نان سنگک'],
+        price: [1.0e7, 1.45e7], cost: [0.8, 0.88], volume: [9000, 30000], uph: [220, 400], shelfLife: 180,
+        season: [1.0, 0.95, 0.95, 0.95, 0.95, 1.0, 1.0, 1.0, 1.0, 1.0, 1.05, 1.15],
+        events: { ramadan: 0.12, muharram: 0.08 },
+        lines: ['آسیاب ۱'],
+        materials: [{ name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000, ratio: 1.28 }, BAG]
       },
       {
-        code: 'CTL', name: 'خوراک دام', uom: 'تن', kg: [1000, 1000], bulk: true,
-        items: ['کنسانتره گاو شیری', 'کنسانتره پرواری', 'خوراک گوسفند'],
-        price: [1.9e8, 2.7e8], cost: [0.84, 0.9], volume: [500, 2000], uph: [10, 20], shelfLife: 90,
-        season: [1.15, 1.05, 0.9, 0.85, 0.85, 0.9, 0.95, 1.0, 1.05, 1.05, 1.1, 1.15],
-        events: { ramadan: 0.05, muharram: 0.15 },
-        lines: ['خط پلت ۲', 'خط میکسر'],
-        materials: [
-          { name: 'سبوس گندم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 120000, ratio: 0.3, internal: { company: 'ARZ', product: 'ICB-101' } },
-          { name: 'ذرت دانه‌ای', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 200000, ratio: 0.35 },
-          { name: 'جو', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 190000, ratio: 0.25 },
-          { name: 'گلوتن فید', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 180000, ratio: 0.06, internal: { company: 'ZNM', product: 'ICZ-104' } }
-        ]
+        code: 'IND', name: 'آرد صنعتی', uom: 'تن', kg: [1000, 1000], bulk: true,
+        items: ['آرد ستاره صنعتی', 'آرد کیک و شیرینی'],
+        price: [2.6e8, 3.3e8], cost: [0.82, 0.9], volume: [250, 900], uph: [6, 12], shelfLife: 180,
+        season: [1.0, 0.95, 0.95, 0.95, 0.95, 1.0, 1.1, 1.05, 1.0, 1.0, 1.05, 1.15],
+        events: { ramadan: 0.1, muharram: 0.05 },
+        lines: ['آسیاب ۲'],
+        materials: [{ name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000, ratio: 1.3 }]
       },
       {
-        code: 'SUP', name: 'مکمل و پیش‌مخلوط', uom: 'کیسه', kg: [25, 25],
-        items: ['مکمل معدنی-ویتامینی دام', 'پیش‌مخلوط طیور'],
-        price: [2.5e7, 4.5e7], cost: [0.7, 0.8], volume: [1500, 6000], uph: [60, 140], shelfLife: 180,
-        season: [1.05, 1.0, 0.95, 0.95, 0.95, 0.95, 1.0, 1.0, 1.0, 1.0, 1.05, 1.1],
+        code: 'ICM', name: 'آرد درون‌گروهی', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [1150], bulk: true,
+        items: ['آرد ستاره ماکارونی'],
+        price: [2.9e8, 3.4e8], cost: [0.84, 0.9], volume: [600, 1500], uph: [8, 14], shelfLife: 120,
+        season: [0.95, 0.95, 0.95, 0.9, 0.9, 0.95, 1.1, 1.05, 1.05, 1.05, 1.0, 1.15],
+        events: { ramadan: 0.12, muharram: 0.3 },
+        lines: ['آسیاب ۲'],
+        materials: [{ name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000, ratio: 1.3 }]
+      },
+      {
+        code: 'BRN', name: 'سبوس و فرآورده‌های جانبی', uom: 'تن', kg: [1000, 1000], bulk: true, byproduct: true,
+        items: ['سبوس گندم', 'نخاله و پوسته'],
+        price: [1.0e8, 1.4e8], cost: [0.6, 0.7], volume: [200, 700], uph: [5, 10], shelfLife: 120,
+        season: [1.05, 1.0, 0.95, 0.95, 0.95, 1.0, 1.0, 1.0, 1.0, 1.0, 1.05, 1.1],
         events: {},
-        lines: ['خط میکسر'],
-        materials: [{ name: 'ویتامین و مواد معدنی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 3.5e6, ratio: 0.2 }, { name: 'کیسه ۲۵ کیلویی', type: 'بسته‌بندی', uom: 'عدد', cost: 90000, perKg: 25 }]
+        lines: ['آسیاب ۱'],
+        materials: [JUMBO]
       }
     ]
   });

@@ -18,6 +18,8 @@
   function matUnit(m) { return m.uom === 'کیلوگرم' || m.uom === 'تن' ? 'تن' : (m.uom || ''); }
   function refresh() { IBP.flow.invalidate(); IBP.app.render(true); }
   function short(p) { return J.shortLabel(p); }
+  function coName(code) { var c = IBP.holding.byCode(code); return c ? c.name : (IBP.templates.companyName(code) || code); }
+  function hasIcProducts() { return S.all('products').some(function (p) { return p.intercompany && p.active !== false; }); }
   function pctBadge(v, good, warn, label) {
     var lv = v >= good ? 'good' : v >= warn ? 'warning' : 'critical';
     return UI.statusBadge(lv, label || F.pct(v, 0));
@@ -117,7 +119,7 @@
     root.appendChild(stepStrip(R, 'home'));
     var hero = h('section.hero.flow-hero',
       h('div',
-        h('div.flow-kicker.light', IBP.flow.MODE_LABEL[R.cfg.mode] + (R.cfg.mode === 'supply' && keys.length ? ' · مبنا: ' + keys.map(function (x) { return x.material.name; }).join(' و ') : ' · از تقاضا به نیاز تولید و مواد')),
+        h('div.flow-kicker.light', IBP.flow.MODE_LABEL[R.cfg.mode] + (R.cfg.mode === 'supply' && keys.length ? ' · مبنا: ' + keys.map(function (x) { return x.material.name + (x.material.internalCompany ? ' (از ' + coName(x.material.internalCompany) + ')' : ''); }).join(' و ') : ' · از تقاضا به نیاز تولید و مواد')),
         h('h2', (co ? co.name : st.companyName) + ' — چرخه ' + J.label(R.cycle)),
         h('p', approved ? 'برنامه این چرخه در ' + J.isoToJalaliStr(appr.at.slice(0, 10)) + ' تأیید شده است.' : 'مراحل را به ترتیب مرور کنید؛ در پایان برنامه قابل تأمین را تأیید کنید.'),
         h('div.hero-actions', { style: { marginTop: '14px' } },
@@ -154,10 +156,11 @@
     var wfBox = h('div');
     wf.body.appendChild(wfBox);
     grid.appendChild(wf.el);
-    var items = [{ label: 'پیش‌بینی پایه', value: R.demand.totals.base, total: true }, { label: 'پروموشن و طرح فروش', value: R.demand.totals.promo }, { label: 'نظر ذینفعان', value: R.demand.totals.stake },
-      { label: 'تقاضای نهایی', value: k.finalTons, total: true }];
-    if (R.cfg.mode === 'supply') items.push({ label: 'محدودیت ماده کلیدی', value: -k.cutTons });
-    items.push({ label: 'محدودیت ظرفیت', value: -k.capShortTons }, { label: 'برنامه قابل تأمین', value: k.feasibleTons, total: true });
+    var items = [{ label: 'پیش‌بینی', value: R.demand.totals.base, total: true }, { label: 'پروموشن', value: R.demand.totals.promo }];
+    if (Math.abs(R.demand.totals.ic) > 0.5) items.push({ label: 'گروه', value: R.demand.totals.ic });
+    items.push({ label: 'ذینفعان', value: R.demand.totals.stake }, { label: 'نهایی', value: k.finalTons, total: true });
+    if (R.cfg.mode === 'supply') items.push({ label: 'کسری ماده', value: -k.cutTons });
+    items.push({ label: 'کسری ظرفیت', value: -k.capShortTons }, { label: 'قابل تأمین', value: k.feasibleTons, total: true });
     setTimeout(function () { C.waterfall(wfBox, { items: items, format: function (v) { return F.num(v, 0); }, height: 270 }); }, 0);
 
     // تصمیمات موردنیاز
@@ -223,6 +226,11 @@
     if (k.capShortTons > 0.5) out.push({ level: 'critical', text: 'کسری ظرفیت ' + tons(k.capShortTons) + ' تن', detail: F.num(R.capacity.gaps.length) + ' مورد محصول×ماه ← شیفت اضافه، پیش‌ساخت یا برون‌سپاری', route: 'flow-capacity' });
     if (k.lateOrders) out.push({ level: 'warning', text: F.num(k.lateOrders) + ' ماده با سفارش دیرهنگام', detail: 'سفارش باید زودتر از زمان تأمین ثبت می‌شد ← خرید فوری یا جایگزین', route: 'flow-mrp' });
     if (R.cash.minBal < R.cash.minCash) out.push({ level: R.cash.minBal < 0 ? 'critical' : 'warning', text: 'نیاز به تأمین مالی ' + bn(R.cash.fundingNeed) + ' میلیارد ریال', detail: 'کمترین مانده در ' + J.label(R.periods[R.cash.minIdx]) + ' ← تسهیلات، تعویق خرید یا تسریع وصول', route: 'flow-cash' });
+    if (hasIcProducts() && (!R.demand.icDemand || R.demand.icDemand.cycle !== R.cycle)) out.push({ level: 'warning', text: 'نیاز شرکت‌های گروه برای این چرخه دریافت نشده است', detail: 'کالاهای درون‌گروهی هنوز با پیش‌بینی آماری برنامه‌ریزی شده‌اند ← «دریافت نیاز شرکت‌های خریدار»', route: 'flow-demand' });
+    (R.envelope.keys || []).forEach(function (x) {
+      var m = x.material;
+      if (m.internalCompany && sum(x.arrivals) < sum(x.req) * 0.97) out.push({ level: 'warning', text: 'تحویل ' + m.name + ' از ' + coName(m.internalCompany) + ' کمتر از نیاز است', detail: tons(matTons(m, sum(x.req) - sum(x.arrivals))) + ' ' + matUnit(m) + ' کمتر از نیاز ۱۲ ماه ← هماهنگی با ' + coName(m.internalCompany), route: 'flow-material' });
+    });
     if (!R.demand.hasStat) out.push({ level: 'critical', text: 'پیش‌بینی پایه اجرا نشده است', detail: 'فروش گذشته را وارد و پیش‌بینی را اجرا کنید', route: 'flow-forecast' });
     if (!out.length) out.push({ level: 'good', text: 'برنامه متوازن است', detail: 'تقاضا، مواد، ظرفیت و نقدینگی هم‌خوان هستند' });
     return out;
@@ -241,7 +249,18 @@
         h('a.btn', { href: '#/flow-data' }, 'تغییر نوع برنامه‌ریزی در صفحه ورود داده'))));
       return;
     }
-    root.appendChild(head(R, 'material', [h('label.inline-field', h('span', 'اولویت تخصیص'), policySel)]));
+    var icKeys = (R.envelope.keys || []).filter(function (x) { return x.material.internalCompany; });
+    var icBtn = icKeys.length ? h('button.btn', { type: 'button', html: icon('share', 16) + '<span>دریافت برنامه تحویل از ' + icKeys.map(function (x) { return coName(x.material.internalCompany); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(' و ') + '</span>' }) : null;
+    if (icBtn) icBtn.addEventListener('click', function () {
+      UI.busy(icBtn, function () {
+        return IBP.flow.fetchIcSupply(icKeys.map(function (x) { return x.material.id; })).then(function (done) {
+          if (!done.length) { UI.toast('برنامه تأمین‌کننده خوانده نشد (شرکت یا کالای متناظر پیدا نشد)', 'warning'); return; }
+          UI.toast(done.map(function (d) { return d.material + ': ' + tons(d.tons) + ' تن از ' + d.basis; }).join(' · '), 'success');
+          refresh();
+        });
+      });
+    });
+    root.appendChild(head(R, 'material', [icBtn, h('label.inline-field', h('span', 'اولویت تخصیص'), policySel)]));
     var K = env.keys || [];
     if (!K.length) {
       root.appendChild(h('div.card', h('div.card-body',
@@ -258,6 +277,7 @@
     ]));
     root.appendChild(logic('منطق محاسبه ماده کلیدی و سقف تناژ', [
       'ماده قابل مصرف هر ماه = موجودی پایان ماه قبل + ورود همان ماه (برنامه خرید) − ذخیره اطمینان ماده کلیدی' + (R.cfg.reserveKeySS ? '' : ' (ذخیره اطمینان کنار گذاشته نمی‌شود)'),
+      'ورود ماده کلیدی درون‌گروهی (مثل آرد از آرد زر و مهستان) را می‌توانید مستقیم از برنامه تأییدشده شرکت تأمین‌کننده بگیرید.',
       'نیاز هر محصول به ماده کلیدی از BOM: مقدار مصرف × (۱ + ضایعات)؛ برای مواد نیمه‌ساخته مثل آرد، ضریب تبدیل به ماده مبنا (مثلاً ۱٫۳۳ کیلو گندم برای هر کیلو آرد) ضرب می‌شود.',
       'نیاز تولید = تقاضای نهایی پس از مصرف موجودی کالای ساخته‌شده؛ اگر ماده کافی نباشد، به ترتیب «' + IBP.flow.POLICIES[R.cfg.policy] + '» تخصیص داده می‌شود.',
       'سقف تناژ = کل ماده قابل مصرف ۱۲ ماه ÷ مصرف ماده به ازای هر تن محصول (با ترکیب فعلی تقاضا).'
@@ -266,7 +286,7 @@
     root.appendChild(grid);
     K.forEach(function (x) {
       var m = x.material, u = matUnit(m), cv = function (q) { return matTons(m, q); };
-      var card = UI.card({ title: m.name, sub: 'پوشش ' + F.pct(x.coverage || 0, 0) + ' · ذخیره اطمینان ' + tons(cv(x.ss)) + ' ' + u + ' · زمان تأمین ' + F.num(m.leadTimeDays || 0) + '±' + F.num(m.leadTimeStdDays || 0) + ' روز', icon: 'stack', span: 12,
+      var card = UI.card({ title: m.name, sub: (m.internalCompany ? 'تأمین از ' + coName(m.internalCompany) + ' (درون‌گروهی) · ' : '') + 'پوشش ' + F.pct(x.coverage || 0, 0) + ' · ذخیره اطمینان ' + tons(cv(x.ss)) + ' ' + u + ' · زمان تأمین ' + F.num(m.leadTimeDays || 0) + '±' + F.num(m.leadTimeStdDays || 0) + ' روز', icon: 'stack', span: 12,
         tools: [h('button.btn.btn-sm', { type: 'button', html: icon('wand', 14) + '<span>پیشنهاد برنامه خرید</span>', onclick: function () { suggestPlan(m, R); } }),
           h('button.btn.btn-sm.btn-primary', { type: 'button', html: icon('edit', 14) + '<span>ویرایش برنامه ورود</span>', onclick: function () { editPurchases(m, R); } })] });
       var chartBox = h('div');
@@ -468,21 +488,23 @@
     ]));
     root.appendChild(logic('منطق تقاضای نهایی', [
       'تقاضای نهایی = پیش‌بینی پایه × Π(۱ + اثر پروموشن‌ها و طرح‌های فعال آن ماه) و سپس نظر ذینفعان به ترتیب: ' + IBP.flow.ROLE_ORDER.join(' ← ') + '.',
+      'کالاهای درون‌گروهی (مثل آرد برای زرماکارون): نیاز اعلام‌شده شرکت خریدار — از برنامه تأییدشده آن × BOM — جای پیش‌بینی آماری همان کالا را می‌گیرد.',
       'نظر ذینفع «درصد تغییر» مقدار فعلی را درصدی تغییر می‌دهد؛ «مقدار ماهانه» عدد نهایی آن محصول/خانواده/شرکت را جایگزین می‌کند (در سطح خانواده یا شرکت به نسبت فعلی بین محصولات پخش می‌شود).',
       supply ? 'سپس تقاضای نهایی با ماده کلیدی در دسترس مقایسه و به ترتیب «' + IBP.flow.POLICIES[R.cfg.policy] + '» تخصیص داده می‌شود؛ باقی‌مانده «کسری ماده» است.' : 'تقاضای نهایی مستقیماً مبنای ظرفیت‌سنجی و MRP است.'
     ]));
     var grid = h('div.dash-grid');
     root.appendChild(grid);
-    var wf = UI.card({ title: 'پل تقاضا', sub: 'تن، ۱۲ ماه', icon: 'chart', span: 5 });
+    var wf = UI.card({ title: 'پل تقاضا', sub: 'تن، ۱۲ ماه', icon: 'chart', span: 6 });
     var wfb = h('div');
     wf.body.appendChild(wfb);
     grid.appendChild(wf.el);
     var items = [{ label: 'پایه', value: D.totals.base, total: true }, { label: 'پروموشن', value: D.totals.promo }];
+    if (Math.abs(D.totals.ic) > 0.5) items.push({ label: 'گروه', value: D.totals.ic });
     D.roles.forEach(function (rl) { items.push({ label: rl, value: D.roleTons[rl] || 0 }); });
     items.push({ label: 'نهایی', value: D.totals.final, total: true });
-    if (supply) items.push({ label: 'محدودیت ماده', value: -k.cutTons }, { label: 'قابل تأمین', value: k.approvedTons, total: true });
+    if (supply) items.push({ label: 'کسری ماده', value: -k.cutTons }, { label: 'قابل تأمین', value: k.approvedTons, total: true });
     setTimeout(function () { C.waterfall(wfb, { items: items, format: function (v) { return F.num(v, 0); }, height: 260 }); }, 0);
-    var mc = UI.card({ title: 'روند ماهانه', sub: 'تن', icon: 'trend', span: 7 });
+    var mc = UI.card({ title: 'روند ماهانه', sub: 'تن', icon: 'trend', span: 6 });
     var mcb = h('div');
     mc.body.appendChild(mcb);
     grid.appendChild(mc.el);
@@ -493,6 +515,8 @@
       C.line(mcb, { labels: R.periods.map(short), series: series, format: function (v) { return F.num(v, 0); }, height: 260 });
     }, 0);
 
+    // نیاز شرکت‌های خریدار گروه (این شرکت تأمین‌کننده است)
+    if (hasIcProducts()) grid.appendChild(icDemandCard(R));
     // پروموشن‌ها و طرح‌های فروش
     grid.appendChild(listCard('promotions', 'پروموشن‌ها و طرح‌های فروش', 'sparkles', 6, S.all('promotions'), function (x) {
       return [x.name, scopeLabel(x), J.shortLabel(x.startPeriod) + ' تا ' + J.shortLabel(x.endPeriod), F.signedPct(x.uplift || 0), x.priceEffect ? F.signedPct(x.priceEffect) : '—'];
@@ -512,13 +536,41 @@
     if (supply) rowsOut.push({ label: 'جمع قابل تأمین با ماده', values: totals('approved'), cls: 'pt-d1', fmt: fmt });
     D.rows.slice().sort(function (a, b) { return sum(b.final) * w(b.product) - sum(a.final) * w(a.product); }).forEach(function (r) {
       var cut = sum(r.cut);
-      rowsOut.push({ labelHtml: F.escape(r.product.name) + '<div class="cell-sub">پایه ' + fmt(cv(r, sum(r.base))) + ' · پروموشن ' + fmt(cv(r, sum(r.promo))) + ' · ذینفعان ' + fmt(cv(r, sum(r.stake))) + (cut > 0 ? ' · <span class="neg">کسری ماده ' + fmt(cv(r, cut)) + '</span>' : '') + '</div>',
+      rowsOut.push({ labelHtml: F.escape(r.product.name) + '<div class="cell-sub">پایه ' + fmt(cv(r, sum(r.base))) + ' · پروموشن ' + fmt(cv(r, sum(r.promo))) + (r.icSource ? ' · شرکت‌های گروه ' + fmt(cv(r, sum(r.ic))) : '') + ' · ذینفعان ' + fmt(cv(r, sum(r.stake))) + (cut > 0 ? ' · <span class="neg">کسری ماده ' + fmt(cv(r, cut)) + '</span>' : '') + '</div>',
         values: r.final.map(function (v) { return cv(r, v); }), fmt: fmt,
         cellCls: function (v, t) { return r.cut[t] > 0 ? 'st-short' : null; } });
     });
     tbl.body.appendChild(monthTable(R.periods, rowsOut, { first: 'محصول' }));
     grid.appendChild(tbl.el);
     root.appendChild(stepNav(R, 'demand'));
+  }
+  function icDemandCard(R) {
+    var D = R.demand, icd = D.icDemand;
+    var btn = h('button.btn.btn-sm.btn-primary', { type: 'button', html: icon('share', 14) + '<span>دریافت نیاز شرکت‌های خریدار</span>' });
+    btn.addEventListener('click', function () {
+      UI.busy(btn, function () {
+        return IBP.flow.fetchIcDemand().then(function (d) {
+          UI.toast(d.sources.length ? 'نیاز ' + d.sources.map(function (x) { return x.companyName; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(' و ') + ' دریافت شد' : 'هیچ شرکتی از این شرکت کالا دریافت نمی‌کند', d.sources.length ? 'success' : 'warning');
+          refresh();
+        });
+      });
+    });
+    var c = UI.card({ title: 'نیاز شرکت‌های گروه (کالاهای درون‌گروهی)', sub: icd ? 'دریافت‌شده در ' + J.isoToJalaliStr(icd.at.slice(0, 10)) + (icd.cycle !== R.cycle ? ' — مربوط به چرخه قبل؛ دوباره دریافت کنید' : '') : 'هنوز دریافت نشده؛ کالاهای درون‌گروهی با پیش‌بینی آماری حساب می‌شوند', icon: 'share', span: 12, flush: true, tools: [btn] });
+    var t = h('table.data-table');
+    t.appendChild(h('thead', h('tr', ['کالا', 'شرکت خریدار', 'مبنا', 'پیش‌بینی آماری (تن)', 'نیاز شرکت‌های گروه (تن)', 'تقاضای نهایی (تن)'].map(function (x, i) { return h('th' + (i >= 3 ? '.num' : ''), x); }))));
+    var tb = h('tbody');
+    D.rows.filter(function (r) { return r.product.intercompany; }).forEach(function (r) {
+      var src = icd ? icd.sources.filter(function (x) { return x.product === r.product.code; }) : [];
+      tb.appendChild(h('tr', h('td', h('div', r.product.name), h('div.cell-sub', r.product.code)),
+        h('td', src.map(function (x) { return x.companyName; }).join('، ') || '—'),
+        h('td', src.map(function (x) { return x.basis; }).join('، ') || h('span.muted', 'دریافت نشده')),
+        h('td.num', tons(sum(r.base) * w(r.product))),
+        h('td.num', r.icSource ? tons((sum(r.base) + sum(r.promo) + sum(r.ic)) * w(r.product)) : '—'),
+        h('td.num', tons(sum(r.final) * w(r.product)))));
+    });
+    t.appendChild(tb);
+    c.body.appendChild(h('div.table-wrap', t));
+    return c.el;
   }
   function scopeLabel(x) { return x.productId ? S.name('products', x.productId) : x.familyId ? 'خانواده ' + S.name('families', x.familyId) : 'کل شرکت'; }
   function listCard(entity, title, ic, span, recs, cells, headers, defaults) {

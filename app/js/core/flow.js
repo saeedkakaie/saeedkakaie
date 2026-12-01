@@ -135,6 +135,7 @@
       r[f.period] = [f.lo, f.hi];
     });
     var products = S.all('products').filter(function (p) { return p.active !== false && p.lifecycle !== 'توقف'; });
+    var icd = S.meta('icDemand'), icMap = icd && icd.byProduct ? icd.byProduct : {};
     var promos = S.all('promotions').filter(function (x) { return x.active !== false; });
     var inputs = S.all('demandInputs').filter(function (x) { return x.active !== false; })
       .slice().sort(function (a, b) { return ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role); });
@@ -155,17 +156,21 @@
         promos.forEach(function (x) { if (matches(x, p) && inRange(per, x.startPeriod, x.endPeriod)) f *= Math.max(0, 1 + n(x.priceEffect)); });
         return f;
       });
-      var afterPromo = base.map(function (v, t) { return v * promoMult[t]; });
+      var afterPromo0 = base.map(function (v, t) { return v * promoMult[t]; });
+      var icRow = icMap[p.id];
+      var afterPromo = afterPromo0.map(function (v, t) { return icRow && icRow[periods[t]] !== undefined && icRow[periods[t]] !== null ? icRow[periods[t]] : v; });
       return {
+        ic: afterPromo.map(function (v, t) { return v - afterPromo0[t]; }), icSource: icRow ? true : false,
         product: p, base: base, lo: periods.map(function (per) { return (lh[per] || [])[0]; }), hi: periods.map(function (per) { return (lh[per] || [])[1]; }),
-        promo: afterPromo.map(function (v, t) { return v - base[t]; }), priceMult: priceMult,
+        promo: afterPromo0.map(function (v, t) { return v - base[t]; }), priceMult: priceMult,
         cur: afterPromo.slice(), byRole: {}
       };
     });
 
     // نظر ذینفعان به ترتیب نقش؛ مقدار جایگزین در سطح خانواده/شرکت به نسبت مقدار فعلی پخش می‌شود
     inputs.forEach(function (x) {
-      var scope = rows.filter(function (r) { return matches(x, r.product); });
+      // نیاز اعلام‌شده شرکت‌های گروه قطعی است: نظر کلی (خانواده/شرکت) روی آن اعمال نمی‌شود، فقط نظر مخصوص همان کالا
+      var scope = rows.filter(function (r) { return matches(x, r.product) && (!r.icSource || x.productId === r.product.id); });
       if (!scope.length) return;
       periods.forEach(function (per, t) {
         if (!inRange(per, x.startPeriod, x.endPeriod)) return;
@@ -189,9 +194,9 @@
     });
     rows.forEach(function (r) {
       r.final = r.cur.map(function (v) { return Math.max(0, Math.round(v)); });
-      r.stake = periods.map(function (_, t) { return r.final[t] - r.base[t] - r.promo[t]; });
+      r.stake = periods.map(function (_, t) { return r.final[t] - r.base[t] - r.promo[t] - r.ic[t]; });
       var w = (r.product.unitWeightKg || 0) / 1000;
-      r.tons = { base: sum(r.base) * w, promo: sum(r.promo) * w, stake: sum(r.stake) * w, final: sum(r.final) * w };
+      r.tons = { base: sum(r.base) * w, promo: sum(r.promo) * w, ic: sum(r.ic) * w, stake: sum(r.stake) * w, final: sum(r.final) * w };
       delete r.cur;
     });
     var tons = function (key) { return sum(rows.map(function (r) { return r.tons[key]; })); };
@@ -199,7 +204,8 @@
     roles.forEach(function (role) { roleTons[role] = sum(rows.map(function (r) { return r.byRole[role] ? sum(r.byRole[role]) * (r.product.unitWeightKg || 0) / 1000 : 0; })); });
     return {
       hasStat: hasStat, rows: rows, roles: roles, roleTons: roleTons,
-      totals: { base: tons('base'), promo: tons('promo'), stake: tons('stake'), final: tons('final') },
+      totals: { base: tons('base'), promo: tons('promo'), ic: tons('ic'), stake: tons('stake'), final: tons('final') },
+      icDemand: icd || null,
       monthlyTons: periods.map(function (_, t) { return sum(rows.map(function (r) { return r.final[t] * (r.product.unitWeightKg || 0) / 1000; })); }),
       promos: promos, inputs: inputs
     };
@@ -717,8 +723,103 @@
       });
     });
     S.replaceAll('forecasts', keep.concat(recs));
+    S.setMeta('icRequests', icRequests(r));
     S.setMeta('flowApproval', { cycle: cycle, at: new Date().toISOString(), tons: r.kpi.feasibleTons, finalTons: r.kpi.finalTons, by: IBP.server && IBP.server.user ? (IBP.server.user() || {}).name : null });
     return S.flush();
+  }
+
+  /* ======================= جریان‌های درون‌گروهی (زنجیره گندم و …) ======================= */
+  /** نیاز این شرکت به کالای شرکت‌های دیگر گروه از MRP برنامه (کیلوگرم در هر ماه) — همان قالب ماژول موجودی */
+  function icRequests(r) {
+    var byCompany = {};
+    r.mrp.rows.forEach(function (x) {
+      var m = x.material, code = String(m.internalCompany || '').toUpperCase(), pc = m.internalProductCode;
+      if (!code || !pc) return;
+      var kg = ((byCompany[code] = byCompany[code] || {})[pc] = {});
+      x.gross.forEach(function (q, t) { if (q > 0) kg[r.periods[t]] = (m.uom === 'تن' ? q * 1000 : q); });
+    });
+    return { cycle: r.cycle, at: new Date().toISOString(), source: 'چرخه IBP', byCompany: byCompany };
+  }
+  /**
+   * شرکت تأمین‌کننده: نیاز شرکت‌های خریدار گروه به کالاهای این شرکت.
+   * مبنا به ترتیب: نیاز منتشرشده خریدار (پس از تأیید برنامه) ← برنامه تأییدشده × BOM ← برنامه اجماعی × BOM
+   */
+  function fetchIcDemand() {
+    var H = IBP.holding, me = String(S.settings().companyCode || (H.current() || {}).code || '').toUpperCase();
+    var others = H.list().filter(function (c) { return String(c.code).toUpperCase() !== me; });
+    return Promise.all(others.map(function (c) { return H.readCompany(c.code).catch(function () { return null; }); })).then(function (datas) {
+      var byProduct = {}, sources = [];
+      datas.forEach(function (d) {
+        if (!d) return;
+        var rec = d.records || {}, cyc = d.settings.cyclePeriod;
+        var mats = (rec.materials || []).filter(function (m) { return String(m.internalCompany || '').toUpperCase() === me && m.internalProductCode; });
+        if (!mats.length) return;
+        var pub = d.meta && d.meta.icRequests, mine = pub && pub.cycle === cyc && pub.byCompany ? pub.byCompany[me] : null;
+        var ver = (rec.forecasts || []).some(function (f) { return f.version === 'تأییدشده' && f.cycle === cyc; }) ? 'تأییدشده' : 'اجماعی';
+        var plan = new Map();
+        (rec.forecasts || []).forEach(function (f) { if (f.version === ver && f.cycle === cyc) plan.set(f.productId + '|' + f.period, (plan.get(f.productId + '|' + f.period) || 0) + (f.qty || 0)); });
+        mats.forEach(function (m) {
+          var target = S.byCode('products', m.internalProductCode);
+          if (!target || !(target.unitWeightKg > 0)) return;
+          var kg = {}, basis;
+          if (mine && mine[m.internalProductCode]) { kg = mine[m.internalProductCode]; basis = 'نیاز منتشرشده (برنامه تأییدشده)'; }
+          else {
+            basis = 'برنامه ' + ver + ' × BOM';
+            var periods = [];
+            plan.forEach(function (_, k) { var per = +k.split('|')[1]; if (periods.indexOf(per) < 0) periods.push(per); });
+            (rec.bom || []).filter(function (b) { return b.materialId === m.id; }).forEach(function (b) {
+              periods.forEach(function (per) { kg[per] = (kg[per] || 0) + (plan.get(b.productId + '|' + per) || 0) * (b.qtyPer || 0) * (1 + (b.scrap || 0)) * (m.uom === 'تن' ? 1000 : 1); });
+            });
+          }
+          var row = byProduct[target.id] = byProduct[target.id] || {};
+          Object.keys(kg).forEach(function (per) { row[per] = (row[per] || 0) + Math.round(kg[per] / target.unitWeightKg); });
+          sources.push({ company: d.company.code, companyName: d.company.name, material: m.name, product: target.code, basis: basis, cycle: cyc,
+            tons: Object.keys(kg).reduce(function (a, k) { return a + kg[k]; }, 0) / 1000 });
+        });
+      });
+      var horizon = J.range(A.ctx().cycle, 12);
+      sources.forEach(function (x) {
+        var t = byProduct[(S.byCode('products', x.product) || {}).id] || {}, p = S.byCode('products', x.product);
+        x.tons = horizon.reduce(function (a, per) { return a + (t[per] || 0); }, 0) * ((p && p.unitWeightKg) || 1000) / 1000;
+      });
+      var out = { cycle: A.ctx().cycle, at: new Date().toISOString(), byProduct: byProduct, sources: sources };
+      S.setMeta('icDemand', Object.keys(byProduct).length ? out : null);
+      return out;
+    });
+  }
+  /**
+   * شرکت خریدار: برنامه ورود مواد کلیدی درون‌گروهی از برنامه شرکت تأمین‌کننده
+   * (برنامه تأییدشده، وگرنه اجماعی، همان کالا) به واحد ماده این شرکت
+   */
+  function fetchIcSupply(materialIds) {
+    var H = IBP.holding, cycle = A.ctx().cycle, periods = J.range(cycle, 12);
+    var mats = S.all('materials').filter(function (m) { return m.internalCompany && m.internalProductCode && (!materialIds || materialIds.indexOf(m.id) >= 0); });
+    var codes = [];
+    mats.forEach(function (m) { var c = String(m.internalCompany).toUpperCase(); if (codes.indexOf(c) < 0) codes.push(c); });
+    return Promise.all(codes.map(function (c) { return H.readCompany(c).catch(function () { return null; }); })).then(function (datas) {
+      var byCode = {}, done = [];
+      datas.forEach(function (d, i) { if (d) byCode[codes[i]] = d; });
+      var purchases = S.all('materialPurchases');
+      mats.forEach(function (m) {
+        var d = byCode[String(m.internalCompany).toUpperCase()];
+        if (!d) return;
+        var rec = d.records || {}, cyc = d.settings.cyclePeriod;
+        var prod = (rec.products || []).filter(function (p) { return String(p.code) === String(m.internalProductCode); })[0];
+        if (!prod) return;
+        var ver = (rec.forecasts || []).some(function (f) { return f.version === 'تأییدشده' && f.cycle === cyc && f.productId === prod.id; }) ? 'تأییدشده' : 'اجماعی';
+        var q = {};
+        (rec.forecasts || []).forEach(function (f) { if (f.version === ver && f.cycle === cyc && f.productId === prod.id) q[f.period] = (q[f.period] || 0) + (f.qty || 0); });
+        var kgPer = prod.unitWeightKg || 1000, conv = m.uom === 'تن' ? 1 / 1000 : m.uom === 'کیلوگرم' ? 1 : 1 / kgPer;
+        purchases = purchases.filter(function (x) { return x.materialId !== m.id || periods.indexOf(x.period) < 0; });
+        periods.forEach(function (per) {
+          var v = (q[per] || 0) * kgPer * conv;
+          if (v > 0) purchases.push({ id: S.uid(), materialId: m.id, period: per, qty: Math.round(v), unitPrice: null, status: ver === 'تأییدشده' ? 'قطعی' : 'برنامه‌ای' });
+        });
+        done.push({ material: m.name, company: d.company.name, basis: 'برنامه ' + ver + ' ' + d.company.name, tons: periods.reduce(function (a, per) { return a + (q[per] || 0) * kgPer / 1000; }, 0) });
+      });
+      S.replaceAll('materialPurchases', purchases);
+      return done;
+    });
   }
 
   /** وضعیت آماده بودن داده‌ها برای هر مرحله */
@@ -767,6 +868,7 @@
     settings: settings, anchors: anchors, steps: steps, classes: classes, safetyStock: safetyStock, relError: relError,
     keyCoefficients: keyCoefficients, loanSchedule: loanSchedule, itemSeries: itemSeries, shiftInto: shiftInto,
     compute: compute, approve: approve, readiness: readiness, suggestPurchases: suggestPurchases,
+    icRequests: icRequests, fetchIcDemand: fetchIcDemand, fetchIcSupply: fetchIcSupply,
     invalidate: function () { cache = { key: null, value: null }; }
   };
 })(window.IBP = window.IBP || {});
