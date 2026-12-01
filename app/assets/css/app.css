@@ -1199,3 +1199,59 @@ a.score-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-hover
 @media (max-width: 640px) { .user-chip .uc-name { display: none; } }
 .card-info { display: inline-flex; vertical-align: middle; margin-inline-start: 6px; color: var(--muted); cursor: help; opacity: .75; }
 .card-info:hover { opacity: 1; color: var(--accent-strong); }
+
+/* ======================= چرخه ساده IBP (نسخه ۱) ======================= */
+.nav-group-title.toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; border-radius: 8px; }
+.nav-group-title.toggle:hover { color: var(--side-text); }
+.nav-group-title.toggle .ic { margin-inline-start: auto; transition: transform .2s var(--ease); }
+.nav-group.closed .nav-group-title.toggle .ic { transform: rotate(90deg); }
+.nav-group.closed .nav-item { display: none; }
+.nav-step { width: 22px; height: 22px; flex: none; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700; border: 1.5px solid var(--side-border); color: var(--side-text); margin-inline: -1px 0; }
+.nav-item.active .nav-step { background: linear-gradient(135deg, #60a5fa, #22d3ee); border-color: transparent; color: #0b1220; }
+
+.flow-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm); }
+.fs-item { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; color: var(--text-2); font-size: 13px; text-decoration: none !important; position: relative; transition: background .15s, color .15s; }
+.fs-item:hover { background: var(--surface-2); color: var(--text); }
+.fs-item.on { background: var(--grad); color: #fff; font-weight: 600; box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.7); }
+.fs-n { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700; background: var(--surface-2); border: 2px solid var(--border-strong); color: var(--text-2); }
+.fs-item.on .fs-n { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .55); color: #fff; }
+.fs-item.lv-good .fs-n { border-color: var(--good); }
+.fs-item.lv-warning .fs-n { border-color: var(--warning); }
+.fs-item.lv-critical .fs-n { border-color: var(--critical); }
+.flow-kicker { font-size: 12px; color: var(--accent-strong); font-weight: 600; margin-bottom: 2px; }
+.flow-kicker.light { color: rgba(255, 255, 255, .78); }
+.flow-logic { margin: -4px 0 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 4px 14px; font-size: 13px; }
+.flow-logic summary { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 0; color: var(--accent-strong); font-weight: 600; list-style: none; }
+.flow-logic summary::-webkit-details-marker { display: none; }
+.flow-logic[open] summary { border-bottom: 1px dashed var(--border); margin-bottom: 4px; }
+.flow-logic ol { margin: 6px 0 10px; padding-inline-start: 20px; line-height: 2; color: var(--text-2); }
+.flow-nav { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.flow-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0 18px; }
+.flow-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-decoration: none !important; color: var(--text); position: relative; overflow: hidden; }
+.flow-card::after { content: ''; position: absolute; inset: auto 0 0 0; height: 3px; background: var(--border); }
+.flow-card.lv-good::after { background: var(--good); } .flow-card.lv-warning::after { background: var(--warning); } .flow-card.lv-critical::after { background: var(--critical); }
+.flow-card .fc-top { display: flex; align-items: center; gap: 8px; }
+.flow-card .fc-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #fff; font-weight: 700; font-size: 12.5px; }
+.flow-card .fc-ic { margin-inline-start: auto; color: var(--muted); }
+.flow-card .fc-t { font-weight: 700; font-size: 14px; }
+.flow-card .fc-v { font-size: 12.5px; color: var(--text-2); }
+.flow-card .fc-v b { font-size: 18px; color: var(--text); margin-inline-end: 3px; }
+.flow-hero h2 { margin-top: 2px; }
+.flow-verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); background: var(--surface); }
+.flow-verdict span { color: var(--text-2); font-size: 12.5px; margin-inline-start: auto; }
+.flow-verdict.lv-good { background: var(--good-soft); color: var(--good-text); border-color: transparent; }
+.flow-verdict.lv-critical { background: var(--critical-soft); color: var(--critical-text); border-color: transparent; }
+.flow-tpls { display: flex; flex-direction: column; gap: 10px; }
+.flow-tpl { display: grid; grid-template-columns: 38px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.flow-tpl .ft-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--grad-soft); color: var(--accent); }
+.flow-tpl .ft-t { font-weight: 700; font-size: 13.5px; }
+.flow-tpl .ft-d { font-size: 12.5px; color: var(--text-2); line-height: 1.8; margin: 2px 0; }
+.inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.inline-field select { min-width: 260px; }
+.flow-table td.pt-name { white-space: normal; min-width: 240px; }
+.flow-table tr.sel td, .data-table tr.sel td { background: var(--accent-soft); }
+.flow-sub-head { padding: 12px 16px 4px; font-weight: 700; font-size: 13px; border-top: 1px solid var(--border); }
+.sl-matrix td { padding: 6px 8px; }
+.sl-matrix .cell-input { min-width: 60px; }
+.neg { color: var(--critical-text); font-weight: 600; }
+@media (max-width: 900px) { .flow-tpl { grid-template-columns: 1fr; } .inline-field select { min-width: 0; } }

@@ -371,7 +371,7 @@
       for (var i = 0; i < n; i++) {
         var tot = 0;
         series.forEach(function (s) { var v = s.values[i] || 0; if (opts.stacked) tot += Math.max(0, v); else tot = Math.max(tot, v); minV = Math.min(minV, v); });
-        lines.forEach(function (l) { tot = Math.max(tot, l.values[i] || 0); });
+        lines.forEach(function (l) { tot = Math.max(tot, l.values[i] || 0); minV = Math.min(minV, l.values[i] || 0); });
         maxV = Math.max(maxV, tot);
       }
       if (opts.refLine) maxV = Math.max(maxV, opts.refLine.value);

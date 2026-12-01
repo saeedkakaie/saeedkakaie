@@ -52,6 +52,8 @@
       version: o.version || st.supplyVersion || 'اجماعی',
       overrides: o.overrides || S.meta('mpsOverrides') || {},
       demandFactor: o.demandFactor || null,     // سناریو: ضریب تقاضا (عدد یا {familyId: ضریب})
+      demandMap: o.demandMap || null,           // چرخه ساده: تقاضای تأییدشده (Map محصول → آرایه ماهانه)
+      ssFn: o.ssFn || null,                     // چرخه ساده: ذخیره اطمینان استاندارد (محصول، تقاضا، خطای نسبی) → آرایه
       capacityFactor: o.capacityFactor || 1     // سناریو: ضریب ظرفیت همه خطوط
     };
   }
@@ -74,7 +76,9 @@
 
     var items = products.map(function (p) {
       var df = !o.demandFactor ? 1 : typeof o.demandFactor === 'number' ? o.demandFactor : (o.demandFactor[p.familyId] !== undefined ? o.demandFactor[p.familyId] : (o.demandFactor.all || 1));
-      var dem = periods.map(function (per) { var m = fmap.get(p.id); return (m ? (m.get(per) || 0) : 0) * df; });
+      var dm = o.demandMap ? o.demandMap.get(p.id) : null;
+      var dem = o.demandMap ? periods.map(function (per, t) { return dm && dm[t] ? dm[t] : 0; })
+        : periods.map(function (per) { var m = fmap.get(p.id); return (m ? (m.get(per) || 0) : 0) * df; });
       // σ نسبی خطای پیش‌بینی: بک‌تست روش منتخب، در غیر این صورت ضریب تغییرات فروش ۱۲ ماه
       var rel = null, rp = run && run.cycle === cycle && run.products ? run.products[p.id] : null;
       if (rp) { var mt = rp.metrics && rp.metrics[rp.method]; rel = mt && mt.rmse !== null && mt.rmse !== undefined ? mt.rmse : rp.score; }
@@ -85,7 +89,7 @@
       }
       rel = Math.min(1.2, Math.max(0.03, rel));
       var shelfM = p.shelfLifeDays ? p.shelfLifeDays / 30 : 99;
-      var ss = dem.map(function (d, t) {
+      var ss = o.ssFn ? o.ssFn(p, dem, rel) : dem.map(function (d, t) {
         var nxt = dem[t + 1] !== undefined ? (d + dem[t + 1]) / 2 : d;
         var v = o.ssMethod === 'days' ? (p.safetyStockDays || 0) / 30 * nxt : z * rel * nxt * Math.sqrt(L);
         return Math.max(0, Math.min(v, nxt * Math.max(0.1, shelfM * 0.4)));

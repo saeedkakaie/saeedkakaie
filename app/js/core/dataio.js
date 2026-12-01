@@ -223,9 +223,12 @@
 
   function keyOf(def, rec) {
     if (!def.naturalKey) return null;
+    // فیلدهای اختیاری کلید (مثل مشتری در فروش یا خانواده در پروموشن) می‌توانند خالی باشند
+    var empty = function (p) { return p === null || p === undefined || p === ''; };
     var parts = def.naturalKey.map(function (k) { return rec[k]; });
-    if (parts.some(function (p) { return p === null || p === undefined || p === ''; })) return null;
-    return parts.join('¦');
+    var reqMissing = def.naturalKey.some(function (k, i) { var f = def.fields.filter(function (x) { return x.key === k; })[0]; return empty(parts[i]) && (!f || f.required); });
+    if (reqMissing) return null;
+    return parts.map(function (p) { return empty(p) ? '' : p; }).join('¦');
   }
 
   /**

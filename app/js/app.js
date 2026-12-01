@@ -6,38 +6,42 @@
 
   var h = IBP.ui.h, icon = IBP.ui.icon, J = IBP.jalali, S = IBP.store, F = IBP.fmt;
 
-  IBP.APP = { name: 'Integrated Business Planning', short: 'IBP', version: '0.9.0', phase: 9 };
+  IBP.APP = { name: 'Integrated Business Planning', short: 'IBP', version: '1.0.0', phase: 10 };
 
   /* ---------------- منوی اصلی ---------------- */
   var NAV = [
     {
-      group: 'نمای کلی', items: [
-        { route: 'holding', label: 'نمای تلفیقی هلدینگ', icon: 'map' },
-        { route: 'dashboard', label: 'داشبورد مدیریتی', icon: 'dashboard' },
-        { route: 'cycle', label: 'چرخه ماهانه IBP', icon: 'cycle' }
+      group: 'چرخه برنامه‌ریزی', id: 'flow', items: [
+        { route: 'home', label: 'مسیر برنامه‌ریزی', icon: 'route' },
+        { route: 'flow-material', label: 'ماده کلیدی و تناژ', icon: 'stack', mode: 'supply' },
+        { route: 'flow-forecast', label: 'پیش‌بینی تقاضا', icon: 'trend' },
+        { route: 'flow-demand', label: 'تقاضای نهایی', icon: 'target' },
+        { route: 'flow-capacity', label: 'ظرفیت‌سنجی تولید', icon: 'factory' },
+        { route: 'flow-mrp', label: 'مواد و ذخیره اطمینان', icon: 'warehouse' },
+        { route: 'flow-cash', label: 'جریان نقدینگی', icon: 'coins' }
       ]
     },
     {
       group: 'داده', items: [
-        { route: 'datahub', label: 'مرکز داده', icon: 'cloud' },
-        { route: 'masterdata', label: 'داده‌های پایه', icon: 'database' }
+        { route: 'flow-data', label: 'ورود داده و قالب‌ها', icon: 'upload' },
+        { route: 'masterdata', label: 'داده‌های پایه', icon: 'database' },
+        { route: 'holding', label: 'نمای هلدینگ', icon: 'map' }
       ]
     },
     {
-      group: 'برنامه‌ریزی', items: [
+      group: 'ابزارهای تکمیلی', id: 'more', collapsible: true, items: [
+        { route: 'dashboard', label: 'داشبورد مدیریتی', icon: 'dashboard' },
         { route: 'portfolio', label: 'پورتفوی محصول', icon: 'layers' },
-        { route: 'demand', label: 'برنامه‌ریزی تقاضا', icon: 'trend' },
-        { route: 'supply', label: 'تأمین و ظرفیت', icon: 'factory' },
-        { route: 'inventory', label: 'موجودی و MRP', icon: 'warehouse' },
+        { route: 'demand', label: 'برنامه‌ریزی تقاضای پیشرفته', icon: 'trend' },
+        { route: 'supply', label: 'تأمین و ظرفیت (جزئیات)', icon: 'factory' },
+        { route: 'inventory', label: 'موجودی و MRP (جزئیات)', icon: 'warehouse' },
         { route: 'finance', label: 'تطبیق مالی', icon: 'coins' },
-        { route: 'scenarios', label: 'سناریوها', icon: 'scenario' }
-      ]
-    },
-    {
-      group: 'تصمیم‌گیری', items: [
+        { route: 'scenarios', label: 'سناریوها', icon: 'scenario' },
         { route: 'review', label: 'بازنگری مدیریت', icon: 'review' },
         { route: 'reports', label: 'گزارش‌ها', icon: 'report' },
-        { route: 'agent', label: 'دستیار هوشمند', icon: 'bot', badge: 'AI' }
+        { route: 'agent', label: 'دستیار هوشمند', icon: 'bot', badge: 'AI' },
+        { route: 'cycle', label: 'مراحل و مسئولان چرخه', icon: 'cycle' },
+        { route: 'datahub', label: 'مرکز داده (الگوهای صنعت)', icon: 'cloud' }
       ]
     },
     {
@@ -74,15 +78,8 @@
       h('img.brand-crown', { src: 'assets/img/zar-crown.png', alt: 'گروه زر' }),
       h('div.brand-text', els.brandSub = h('div.brand-title', 'گروه زر'), h('div.brand-name', 'Integrated Business Planning'))
     ));
-    var nav = h('nav');
-    NAV.forEach(function (g) {
-      var grp = h('div.nav-group', h('div.nav-group-title', g.group));
-      g.items.forEach(function (it) {
-        var extra = it.phase ? '<span class="phase">فاز ' + it.phase + '</span>' : (it.badge ? '<span class="new-dot">' + it.badge + '</span>' : '');
-        grp.appendChild(h('a.nav-item', { href: '#/' + it.route, 'data-route': it.route, title: it.label, html: icon(it.icon, 19) + '<span class="nav-label">' + it.label + '</span>' + extra }));
-      });
-      nav.appendChild(grp);
-    });
+    var nav = els.nav = h('nav');
+    buildNav();
     side.appendChild(nav);
     els.engineLine = h('div.status-line');
     els.storeLine = h('div.status-line');
@@ -113,6 +110,35 @@
     document.getElementById('root').appendChild(app);
   }
 
+  /** منو: مراحل چرخه به ترتیب حالت شرکت (ماده‌محور/تقاضامحور) شماره می‌خورند؛ ابزارهای تکمیلی جمع‌شدنی است */
+  function buildNav() {
+    var nav = els.nav;
+    if (!nav) return;
+    nav.textContent = '';
+    var mode = 'demand';
+    try { mode = IBP.holding.current() ? IBP.flow.settings().mode : 'demand'; } catch (e) { mode = 'demand'; }
+    NAV.forEach(function (g) {
+      var open = !g.collapsible || pref('ibp-nav-' + g.id) === '1';
+      var title = h('div.nav-group-title' + (g.collapsible ? '.toggle' : ''), g.collapsible ? { role: 'button', tabindex: 0, 'aria-expanded': open ? 'true' : 'false', html: '<span>' + g.group + '</span>' + icon('chevronDown', 14) } : g.group);
+      var grp = h('div.nav-group' + (g.collapsible && !open ? '.closed' : ''), title);
+      if (g.collapsible) {
+        var flip = function () { var o = grp.classList.toggle('closed'); pref('ibp-nav-' + g.id, o ? '0' : '1'); title.setAttribute('aria-expanded', o ? 'false' : 'true'); };
+        title.addEventListener('click', flip);
+        title.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+      }
+      var no = 0;
+      g.items.forEach(function (it) {
+        if (it.mode && it.mode !== mode) return;
+        var step = g.id === 'flow' && it.route !== 'home' ? ++no : 0;
+        var extra = it.phase ? '<span class="phase">فاز ' + it.phase + '</span>' : (it.badge ? '<span class="new-dot">' + it.badge + '</span>' : '');
+        var ic = step ? '<span class="nav-step">' + F.num(step) + '</span>' : icon(it.icon, 19);
+        grp.appendChild(h('a.nav-item', { href: '#/' + it.route, 'data-route': it.route, title: it.label, html: ic + '<span class="nav-label">' + it.label + '</span>' + extra }));
+      });
+      nav.appendChild(grp);
+    });
+    if (current.route) document.querySelectorAll('.nav-item').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-route') === current.route); });
+  }
+
   /** منوی کاربر (حالت سرور) */
   function userMenu() {
     var u = IBP.server.user();
@@ -138,6 +164,7 @@
   }
 
   function updateChrome() {
+    buildNav();
     var st = S.settings();
     var co = IBP.holding.current();
     els.companyChip.innerHTML = '<span class="cc-code">' + F.escape(co ? co.code : (st.companyCode || '—')) + '</span><span class="cc-name">' + F.escape(co ? co.name : st.companyName) + '</span><span class="model-badge ' + ((st.businessModel || 'B2C') === 'B2B' ? 'b2b' : 'b2c') + '">' + F.escape(st.businessModel || 'B2C') + '</span>' + icon('chevronDown', 15);
@@ -203,7 +230,7 @@
   /* ---------------- مسیریابی ---------------- */
   function parseHash() {
     var parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-    return { route: parts[0] || 'dashboard', params: parts.slice(1) };
+    return { route: parts[0] || 'home', params: parts.slice(1) };
   }
 
   function render(keepScroll) {
@@ -211,7 +238,7 @@
     var mod = IBP.modules[r.route];
     var nav = navItem(r.route);
     if (!mod && nav && nav.phase) mod = IBP.modules.roadmap;
-    if (!mod) { location.hash = '#/dashboard'; return; }
+    if (!mod) { location.hash = '#/home'; return; }
     if (IBP.motion && IBP.motion.isFocused()) IBP.motion.unfocus();
     if (current.cleanup) { try { current.cleanup(); } catch (e) { console.error(e); } }
     IBP.charts.hideTip();
@@ -252,7 +279,7 @@
   /** پس از ورود به شرکت (از صفحه ورود هلدینگ) */
   function enterCompany() {
     updateChrome();
-    if (!location.hash || location.hash === '#/' ) location.hash = '#/dashboard';
+    if (!location.hash || location.hash === '#/' || location.hash === '#/dashboard') location.hash = '#/home';
     render();
     if (!started) startListeners();
   }

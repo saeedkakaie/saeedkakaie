@@ -46,11 +46,14 @@
   var T = [];
 
   /* ============================== زرماکارون (B2C) ============================== */
-  var SEMOLINA = { name: 'سمولینا دوروم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 330000, ratio: 0.7, internal: { company: 'ARZ', product: 'ICF-101' } };
-  var PASTA_FLOUR = { name: 'آرد ستاره ماکارونی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 280000, ratio: 0.3, internal: { company: 'ARZ', product: 'ICF-102' } };
+  // زرماکارون گندم را خودش آرد می‌کند: برنامه از موجودی گندم شروع می‌شود (ماده کلیدی) و آرد/سمولینا مواد نیمه‌ساخته‌اند
+  var WHEAT = { name: 'گندم دوروم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 260000, key: true };
+  var SEMOLINA = { name: 'سمولینا دوروم', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 330000, ratio: 0.7, madeFrom: { spec: WHEAT, ratio: 1.33 } };
+  var PASTA_FLOUR = { name: 'آرد ستاره ماکارونی', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 280000, ratio: 0.3, madeFrom: { spec: WHEAT, ratio: 1.3 } };
   var CELLO = { name: 'سلفون چاپی ماکارونی', type: 'بسته‌بندی', uom: 'کیلوگرم', cost: 2600000, ratio: 0.012 };
   T.push({
     id: 'zarmacaron', code: 'ZMC', name: 'ماکارونی و پاستا', company: 'زرماکارون', model: 'B2C', icon: 'layers', grad: 'linear-gradient(135deg,#f59e0b,#ea580c)',
+    plan: { mode: 'supply', anchors: ['گندم'] },
     plants: [{ name: 'کارخانه زرماکارون', site: 'زرماکارون' }],
     channels: B2C_CHANNELS, regions: BRANCHES,
     sharedMaterials: PACK_B2C,
@@ -98,7 +101,7 @@
         season: [1.0, 0.85, 0.85, 0.85, 0.85, 0.9, 1.0, 1.05, 1.1, 1.1, 1.05, 1.45],
         events: { ramadan: 0.3, muharram: 0.35 },
         lines: ['خط بسته‌بندی آرد و پودر'],
-        materials: [{ name: 'آرد قنادی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 300000, ratio: 0.85, internal: { company: 'ARZ', product: 'ICF-103' } }, { name: 'شکر', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 650000, ratio: 0.12 }]
+        materials: [{ name: 'آرد قنادی', type: 'نیمه‌ساخته', uom: 'کیلوگرم', cost: 300000, ratio: 0.85, madeFrom: { spec: WHEAT, ratio: 1.35 } }, { name: 'شکر', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 650000, ratio: 0.12 }]
       }
     ]
   });
@@ -112,6 +115,7 @@
   var COCOA = { name: 'پودر کاکائو', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 4800000, ratio: 0.04 };
   var FOIL = { name: 'لفاف متالایز', type: 'بسته‌بندی', uom: 'کیلوگرم', cost: 2300000, ratio: 0.03 };
   T.push({
+    plan: { mode: 'demand' },
     id: 'zarkam', code: 'ZKM', name: 'کانفکشنری (کیک، ویفر، بیسکویت، تافی، کراکر)', company: 'زرکام', model: 'B2C', icon: 'sparkles', grad: 'linear-gradient(135deg,#ec4899,#8b5cf6)',
     plants: [{ name: 'کارخانه زرکام', site: 'زرکام' }],
     channels: B2C_CHANNELS.slice(0, 5).concat([{ code: 'OS', name: 'برون‌سپاری (تولید قراردادی)', prefix: 'کارفرمای قراردادی', count: 1, discount: 0.02 }]),
@@ -168,6 +172,7 @@
 
   /* ============================== آرد زر (B2B) ============================== */
   T.push({
+    plan: { mode: 'supply', anchors: ['گندم'] },
     id: 'ardzar', code: 'ARZ', name: 'گندم و آرد', company: 'آرد زر', model: 'B2B', icon: 'stack', grad: 'linear-gradient(135deg,#d6b26b,#a16207)',
     plants: [{ name: 'کارخانه آرد زر', site: 'آرد زر' }],
     channels: [
@@ -228,8 +233,9 @@
   });
 
   /* ============================== زرنام (B2B فرآوری ذرت) ============================== */
-  var CORN = { name: 'ذرت دانه‌ای', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 200000 };
+  var CORN = { name: 'ذرت دانه‌ای', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 200000, key: true };
   T.push({
+    plan: { mode: 'supply', anchors: ['ذرت'] },
     id: 'zarnam', code: 'ZNM', name: 'فرآوری ذرت (نشاسته، گلوکز، فروکتوز)', company: 'زرنام', model: 'B2B', icon: 'flask', grad: 'linear-gradient(135deg,#facc15,#16a34a)',
     plants: [{ name: 'کارخانه زرنام', site: 'زرنام' }],
     channels: [
@@ -292,6 +298,7 @@
 
   /* ============================== روغن زر (B2B) ============================== */
   T.push({
+    plan: { mode: 'supply', anchors: ['جوانه', 'روغن خام'] },
     id: 'roghan', code: 'ROG', name: 'روغن خام، جوانه و کنجاله', company: 'روغن زر', model: 'B2B', icon: 'flask', grad: 'linear-gradient(135deg,#fde047,#ca8a04)',
     plants: [{ name: 'کارخانه روغن زر', site: 'روغن زر' }],
     channels: [
@@ -310,7 +317,7 @@
         season: [1.05, 0.95, 0.95, 0.95, 0.95, 1.0, 1.0, 1.0, 1.0, 1.0, 1.05, 1.1],
         events: { ramadan: 0.1, muharram: 0.15 },
         lines: ['خط پرس و استخراج'],
-        materials: [{ name: 'جوانه ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 450000, ratio: 2.2, internal: { company: 'ZNM', product: 'ICZ-103' } }, { name: 'دانه سویا وارداتی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 380000, ratio: 2.4 }]
+        materials: [{ name: 'جوانه ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 450000, ratio: 2.2, key: true, internal: { company: 'ZNM', product: 'ICZ-103' } }, { name: 'دانه سویا وارداتی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 380000, ratio: 2.4 }]
       },
       {
         code: 'MEL', name: 'کنجاله', uom: 'تن', kg: [1000, 1000], bulk: true, byproduct: true,
@@ -328,7 +335,7 @@
         season: [1.1, 0.9, 0.9, 0.9, 0.9, 1.0, 1.2, 1.05, 1.0, 1.0, 1.05, 1.2],
         events: { ramadan: 0.15, muharram: 0 },
         lines: ['خط اینتراستریفیکاسیون', 'خط پرس و استخراج'],
-        materials: [{ name: 'روغن پالم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 1250000, ratio: 1.03 }]
+        materials: [{ name: 'روغن خام', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 1250000, ratio: 1.03, key: true }]
       }
     ]
   });
@@ -336,6 +343,7 @@
   /* ============================== مهستان (B2B) ============================== */
   // فرض اولیه: تولید خوراک دام و طیور و مصرف‌کننده فرآورده‌های جانبی گروه — در کالیبراسیون تأیید یا اصلاح می‌شود
   T.push({
+    plan: { mode: 'demand' },
     id: 'mahestan', code: 'MHS', name: 'خوراک دام و طیور', company: 'مهستان', model: 'B2B', icon: 'factory', grad: 'linear-gradient(135deg,#34d399,#0f766e)',
     plants: [{ name: 'کارخانه مهستان', site: 'مهستان' }],
     channels: [
@@ -409,6 +417,8 @@
     LEGACY_HOLDING: 'هلدینگ صنایع غذایی آوا',
     LEGACY_DEMO: LEGACY_DEMO,
     VERSION: 2,
+    /** حالت برنامه‌ریزی پیش‌فرض هر شرکت: supply = ماده‌محور (از موجودی ماده کلیدی)، demand = تقاضامحور */
+    planOf: function (code) { var t = get(code); return (t && t.plan) || { mode: 'demand' }; },
     list: T,
     get: function (x) { return get(x) || T[0]; },
     find: get,

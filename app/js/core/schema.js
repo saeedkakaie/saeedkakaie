@@ -105,7 +105,9 @@
         { key: 'city', label: 'شهر / کشور', type: 'text' },
         { key: 'leadTimeDays', label: 'زمان تحویل (روز)', type: 'number', min: 0, default: 14 },
         { key: 'reliability', label: 'تحویل به‌موقع', type: 'percent', min: 0, max: 1, default: 0.9 },
-        { key: 'isImport', label: 'وارداتی', type: 'bool', default: false }
+        { key: 'isImport', label: 'وارداتی', type: 'bool', default: false },
+        { key: 'advancePct', label: 'پیش‌پرداخت هنگام سفارش', type: 'percent', min: 0, max: 1, default: 0, hint: 'بخشی از مبلغ خرید که هنگام ثبت سفارش پرداخت می‌شود' },
+        { key: 'paymentDays', label: 'مهلت پرداخت پس از تحویل (روز)', type: 'number', min: 0, default: 30, hint: 'باقی‌مانده مبلغ چند روز پس از تحویل کالا پرداخت می‌شود' }
       ]
     },
     materials: {
@@ -120,8 +122,12 @@
         { key: 'internalCompany', label: 'کد شرکت تأمین‌کننده درون‌گروهی', type: 'text', hint: 'اگر این ماده از شرکت دیگر هلدینگ تأمین می‌شود' },
         { key: 'internalProductCode', label: 'کد کالا در شرکت تأمین‌کننده', type: 'text' },
         { key: 'leadTimeDays', label: 'زمان تأمین (روز)', type: 'number', min: 0, default: 14 },
+        { key: 'leadTimeStdDays', label: 'انحراف معیار زمان تأمین (روز)', type: 'number', min: 0, default: 0, hint: 'نوسان زمان تحویل؛ در ذخیره اطمینان لحاظ می‌شود' },
         { key: 'moq', label: 'حداقل سفارش (MOQ)', type: 'number', min: 0 },
-        { key: 'safetyStockDays', label: 'ذخیره اطمینان (روز)', type: 'number', min: 0, default: 20 }
+        { key: 'safetyStockDays', label: 'ذخیره اطمینان (روز)', type: 'number', min: 0, default: 20, hint: 'فقط اگر روش ذخیره اطمینان «روز ثابت» باشد' },
+        { key: 'isKey', label: 'ماده کلیدی (مبنای برنامه)', type: 'bool', default: false, hint: 'مثل ذرت، گندم، جوانه یا روغن خام؛ برنامه شرکت‌های ماده‌محور از موجودی این مواد شروع می‌شود' },
+        { key: 'madeFromId', label: 'تولید داخلی از ماده', type: 'ref', ref: 'materials', hint: 'برای مواد نیمه‌ساخته؛ مثلاً آرد که از گندم در همین شرکت تولید می‌شود' },
+        { key: 'madeFromRatio', label: 'مصرف ماده مبنا برای یک واحد', type: 'number', min: 0, digits: 3, hint: 'مثلاً ۱٫۳۳ کیلوگرم گندم برای هر کیلوگرم آرد' }
       ]
     },
     bom: {
@@ -175,7 +181,7 @@
       fields: [
         { key: 'period', label: 'دوره', type: 'period', required: true, width: 110 },
         { key: 'productId', label: 'محصول', type: 'ref', ref: 'products', required: true },
-        { key: 'customerId', label: 'مشتری', type: 'ref', ref: 'customers', required: true },
+        { key: 'customerId', label: 'مشتری', type: 'ref', ref: 'customers', hint: 'اختیاری؛ اگر فروش به تفکیک مشتری ندارید خالی بگذارید' },
         { key: 'qty', label: 'مقدار', type: 'number', min: 0, required: true },
         { key: 'revenue', label: 'مبلغ فروش', type: 'money', min: 0, required: true }
       ]
@@ -302,6 +308,85 @@
     ]
   };
 
+  /* ------------------------------ چرخه ساده IBP (نسخه ۱) ------------------------------ */
+  var MONTHLY = ['ماهانه', 'فصلی (هر ۳ ماه)', 'شش‌ماهه', 'یک‌باره'];
+  ENTITIES.promotions = {
+    label: 'پروموشن‌ها و طرح‌های فروش', single: 'پروموشن یا طرح فروش', group: 'demand', icon: 'sparkles',
+    naturalKey: ['name', 'startPeriod'],
+    display: function (r) { return r.name; },
+    fields: [
+      { key: 'name', label: 'عنوان', type: 'text', required: true },
+      { key: 'kind', label: 'نوع', type: 'select', options: ['پروموشن', 'طرح فروش', 'قرارداد ویژه', 'تخفیف قیمتی', 'ورود به بازار جدید', 'سایر'], default: 'پروموشن' },
+      { key: 'familyId', label: 'خانواده', type: 'ref', ref: 'families', hint: 'خالی = همه خانواده‌ها' },
+      { key: 'productId', label: 'محصول', type: 'ref', ref: 'products', hint: 'اگر برای یک محصول خاص است' },
+      { key: 'startPeriod', label: 'از ماه', type: 'period', required: true },
+      { key: 'endPeriod', label: 'تا ماه', type: 'period', required: true },
+      { key: 'uplift', label: 'اثر بر تقاضا', type: 'percent', min: -1, max: 10, required: true, hint: 'مثلاً ۱۵٪ افزایش فروش در ماه‌های طرح' },
+      { key: 'priceEffect', label: 'اثر بر قیمت فروش', type: 'percent', min: -1, max: 1, default: 0, hint: 'تخفیف طرح؛ منفی یعنی کاهش قیمت' },
+      { key: 'active', label: 'فعال', type: 'bool', default: true },
+      { key: 'note', label: 'توضیح', type: 'textarea' }
+    ]
+  };
+  ENTITIES.demandInputs = {
+    label: 'نظر ذینفعان بر تقاضا', single: 'نظر ذینفع', group: 'demand', icon: 'users',
+    naturalKey: ['role', 'familyId', 'productId', 'startPeriod'],
+    display: function (r, S) { return r.role + ' / ' + (r.productId ? S.name('products', r.productId) : r.familyId ? S.name('families', r.familyId) : 'کل شرکت'); },
+    fields: [
+      { key: 'role', label: 'ذینفع', type: 'select', options: ['مدیر فروش', 'مدیر بازاریابی', 'مدیر بازرگانی', 'مدیر کارخانه', 'مدیر مالی', 'مدیرعامل', 'هیئت‌مدیره'], required: true },
+      { key: 'familyId', label: 'خانواده', type: 'ref', ref: 'families', hint: 'خالی = همه' },
+      { key: 'productId', label: 'محصول', type: 'ref', ref: 'products' },
+      { key: 'startPeriod', label: 'از ماه', type: 'period', required: true },
+      { key: 'endPeriod', label: 'تا ماه', type: 'period', required: true },
+      { key: 'method', label: 'نوع نظر', type: 'select', options: ['درصد تغییر', 'مقدار ماهانه (جایگزین)'], default: 'درصد تغییر', required: true },
+      { key: 'value', label: 'مقدار', type: 'number', required: true, digits: 3, hint: 'درصد را به‌صورت عدد اعشاری (۰٫۰۵ = ۵٪) یا مقدار ماهانه به واحد محصول' },
+      { key: 'reason', label: 'دلیل', type: 'text' },
+      { key: 'active', label: 'اعمال شود', type: 'bool', default: true }
+    ]
+  };
+  ENTITIES.materialPurchases = {
+    label: 'برنامه خرید و ورود مواد', single: 'ردیف برنامه خرید', group: 'supply', icon: 'truck', heavy: true,
+    naturalKey: ['materialId', 'period'],
+    display: function (r, S) { return S.name('materials', r.materialId) + ' / ' + IBP.jalali.label(r.period); },
+    fields: [
+      { key: 'materialId', label: 'ماده', type: 'ref', ref: 'materials', required: true },
+      { key: 'period', label: 'ماه ورود به انبار', type: 'period', required: true },
+      { key: 'qty', label: 'مقدار', type: 'number', min: 0, required: true },
+      { key: 'unitPrice', label: 'قیمت خرید واحد', type: 'money', min: 0, hint: 'خالی = قیمت ماده در داده پایه' },
+      { key: 'status', label: 'وضعیت', type: 'select', options: ['برنامه‌ای', 'سفارش‌شده', 'قطعی'], default: 'برنامه‌ای' }
+    ]
+  };
+  ENTITIES.cashItems = {
+    label: 'منابع و مصارف نقدی', single: 'قلم منابع یا مصارف', group: 'finance', icon: 'coins',
+    naturalKey: ['name'],
+    display: function (r) { return r.name; },
+    fields: [
+      { key: 'name', label: 'عنوان', type: 'text', required: true },
+      { key: 'direction', label: 'نوع', type: 'select', options: ['منابع', 'مصارف'], required: true },
+      { key: 'category', label: 'گروه', type: 'select', options: ['حقوق و دستمزد', 'سربار تولید', 'انرژی و آب', 'هزینه‌های اداری و فروش', 'حمل و توزیع', 'مالیات و عوارض', 'سرمایه‌ای', 'سهامداران', 'سایر منابع', 'سایر مصارف'], default: 'سایر مصارف' },
+      { key: 'amount', label: 'مبلغ هر نوبت', type: 'money', min: 0, required: true },
+      { key: 'frequency', label: 'تکرار', type: 'select', options: MONTHLY, default: 'ماهانه' },
+      { key: 'growth', label: 'رشد ماهانه', type: 'percent', min: -1, max: 1, default: 0 },
+      { key: 'startPeriod', label: 'از ماه', type: 'period', hint: 'خالی = از ماه اول برنامه' },
+      { key: 'endPeriod', label: 'تا ماه', type: 'period', hint: 'خالی = تا پایان افق' },
+      { key: 'note', label: 'توضیح', type: 'textarea' }
+    ]
+  };
+  ENTITIES.loans = {
+    label: 'تسهیلات و وام‌ها', single: 'تسهیلات', group: 'finance', icon: 'stack',
+    naturalKey: ['name'],
+    display: function (r) { return r.name; },
+    fields: [
+      { key: 'name', label: 'عنوان (بانک / نوع)', type: 'text', required: true },
+      { key: 'principal', label: 'مبلغ اصل', type: 'money', min: 0, required: true },
+      { key: 'drawPeriod', label: 'ماه دریافت', type: 'period', required: true, hint: 'برای وام‌های قبلی، ماه دریافت گذشته را بزنید تا فقط اقساط باقی‌مانده محاسبه شود' },
+      { key: 'annualRate', label: 'نرخ سود سالانه', type: 'percent', min: 0, max: 1, default: 0.23 },
+      { key: 'termMonths', label: 'مدت بازپرداخت (ماه)', type: 'number', min: 1, default: 12 },
+      { key: 'graceMonths', label: 'دوره تنفس (ماه)', type: 'number', min: 0, default: 0, hint: 'در دوره تنفس فقط سود پرداخت می‌شود' },
+      { key: 'method', label: 'روش بازپرداخت', type: 'select', options: ['اقساط مساوی', 'اصل مساوی', 'یکجا در سررسید'], default: 'اقساط مساوی' },
+      { key: 'note', label: 'توضیح', type: 'textarea' }
+    ]
+  };
+
   var GROUPS = [
     { id: 'org', label: 'ساختار سازمان' },
     { id: 'product', label: 'محصول' },
@@ -309,6 +394,7 @@
     { id: 'market', label: 'بازار و مشتری' },
     { id: 'txn', label: 'داده‌های عملیاتی' },
     { id: 'demand', label: 'برنامه‌ریزی تقاضا' },
+    { id: 'finance', label: 'مالی و نقدینگی' },
     { id: 'process', label: 'فرایند' }
   ];
 

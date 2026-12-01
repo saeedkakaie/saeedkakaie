@@ -80,6 +80,7 @@
       plants: [], warehouses: [], resources: [], families: [], products: [], routings: [],
       suppliers: [], materials: [], bom: [], channels: [], regions: [], customers: [],
       salesActuals: [], forecasts: [], budgets: [], inventory: [], materialInventory: [], cycleSteps: [],
+      promotions: [], demandInputs: [], materialPurchases: [], cashItems: [], loans: [],
       events: [], eventImpacts: [], demandAdjustments: [], actions: []
     };
 
@@ -164,7 +165,9 @@
         id: nid('sp'), code: 'S' + pad3(s + 1), _cat: SUPPLIERS[s].cat,
         name: SUPPLIERS[s].prefix + ' ' + names[(s + 7) % names.length],
         city: imp ? R.pick(['دبی', 'استانبول']) : R.pick(SUPPLIER_CITIES.slice(0, 6)),
-        leadTimeDays: imp ? R.int(45, 90) : R.int(7, 30), reliability: Math.round(R.range(imp ? 0.7 : 0.82, 0.98) * 100) / 100, isImport: imp
+        leadTimeDays: imp ? R.int(45, 90) : R.int(7, 30), reliability: Math.round(R.range(imp ? 0.7 : 0.82, 0.98) * 100) / 100, isImport: imp,
+        advancePct: imp ? R.pick([0.3, 0.4, 0.5]) : SUPPLIERS[s].cat === 'pack' ? 0 : R.pick([0, 0.1, 0.2, 0.3]),
+        paymentDays: imp ? R.pick([0, 15, 30]) : SUPPLIERS[s].cat === 'pack' ? R.pick([45, 60]) : R.pick([30, 45, 60])
       });
     }
     var internalSupplier = {};
@@ -172,14 +175,28 @@
       if (!m.internal) return R.pick(out.suppliers.filter(function (x) { return x._cat === (m.type === 'بسته‌بندی' ? 'pack' : 'raw'); }));
       var c = m.internal.company;
       if (!internalSupplier[c]) {
-        internalSupplier[c] = { id: nid('sp'), code: 'IC-' + c, name: IBP.templates.companyName(c) + ' (درون‌گروهی)', city: 'هلدینگ', leadTimeDays: 7, reliability: 0.96, isImport: false };
+        internalSupplier[c] = { id: nid('sp'), code: 'IC-' + c, name: IBP.templates.companyName(c) + ' (درون‌گروهی)', city: 'هلدینگ', leadTimeDays: 7, reliability: 0.96, isImport: false, advancePct: 0, paymentDays: 30 };
         out.suppliers.push(internalSupplier[c]);
       }
       return internalSupplier[c];
     }
     var matByName = {};
+    var anchors = (tpl.plan && tpl.plan.anchors) || [];
+    function isAnchor(m) { return !!m.key || anchors.some(function (a) { return m.name.indexOf(a) === 0; }); }
     function material(m) {
       if (matByName[m.name]) return matByName[m.name];
+      if (m.madeFrom) {
+        // ماده نیمه‌ساخته: در همین شرکت از ماده مبنا تولید می‌شود (خرید ندارد)
+        var baseM = material(m.madeFrom.spec);
+        var mid = {
+          id: nid('mt'), code: 'SF-' + pad3(out.materials.length + 1), name: m.name, type: 'نیمه‌ساخته', uom: m.uom, unitCost: m.cost, supplierId: null,
+          internalCompany: '', internalProductCode: '', leadTimeDays: 2, leadTimeStdDays: 0, moq: 0, safetyStockDays: 5,
+          isKey: false, madeFromId: baseM.id, madeFromRatio: m.madeFrom.ratio
+        };
+        out.materials.push(mid);
+        matByName[m.name] = mid;
+        return mid;
+      }
       var sup = supplierFor(m);
       var imported = /وارداتی|پالم|سویا|کاکائو|دوروم|ذرت دانه|آنزیم/.test(m.name);
       if (imported && !m.internal) sup = R.pick(out.suppliers.filter(function (x) { return x._cat === 'import'; })) || sup;
@@ -187,7 +204,9 @@
         id: nid('mt'), code: (m.type === 'بسته‌بندی' ? 'PK-' : 'RM-') + pad3(out.materials.length + 1),
         name: m.name, type: m.type, uom: m.uom, unitCost: m.cost, supplierId: sup.id,
         internalCompany: m.internal ? m.internal.company : '', internalProductCode: m.internal ? m.internal.product : '',
-        leadTimeDays: sup.leadTimeDays, moq: roundTo(R.range(1, 20) * (m.cost > 1e7 ? 10 : 1000), 10), safetyStockDays: R.pick([10, 15, 20, 30])
+        leadTimeDays: sup.leadTimeDays, leadTimeStdDays: Math.round(sup.leadTimeDays * (sup.isImport ? R.range(0.2, 0.35) : R.range(0.1, 0.25))),
+        moq: roundTo(R.range(1, 20) * (m.cost > 1e7 ? 10 : 1000), 10), safetyStockDays: R.pick([10, 15, 20, 30]),
+        isKey: isAnchor(m)
       };
       out.materials.push(rec);
       matByName[m.name] = rec;
@@ -414,12 +433,12 @@
       out.inventory.push({ id: nid('iv'), productId: p.id, warehouseId: plantWh[p.plantId].fg.id, qty: dc ? q1 : qty, asOf: asOf });
       if (q2 > 0 && dc && !p.intercompany) out.inventory.push({ id: nid('iv'), productId: p.id, warehouseId: dc.id, qty: q2, asOf: asOf });
     });
+    var needOf = {};
+    out.bom.forEach(function (b) { needOf[b.materialId] = (needOf[b.materialId] || 0) + (consensusNext[b.productId][0] || 0) * b.qtyPer * (1 + b.scrap); });
+    out.materials.forEach(function (m) { if (m.madeFromId) needOf[m.madeFromId] = (needOf[m.madeFromId] || 0) + (needOf[m.id] || 0) * (m.madeFromRatio || 1); });
     out.materials.forEach(function (m) {
-      var need = 0;
-      out.bom.forEach(function (b) {
-        if (b.materialId !== m.id) return;
-        need += (consensusNext[b.productId][0] || 0) * b.qtyPer * (1 + b.scrap);
-      });
+      var need = needOf[m.id] || 0;
+      if (m.madeFromId) need *= 0.3;   // موجودی کم نیمه‌ساخته
       out.materialInventory.push({
         id: nid('mi'), materialId: m.id, warehouseId: plantWh[plant.id].rm.id,
         qty: Math.round(need * R.range(0.2, 2.2)), onOrder: R() < 0.5 ? Math.round(need * R.range(0.3, 1)) : 0, asOf: asOf
@@ -440,6 +459,8 @@
     /* ---------- چرخه IBP ---------- */
     out.cycleSteps = cycleSteps(cycle).map(function (s) { s.id = nid('cs'); return s; });
 
+    var flowRev = flowExtras(out, tpl, { R: R, nid: nid, cycle: cycle, consensusNext: consensusNext, needOf: needOf, b2c: b2c, products: products });
+
     Object.keys(out).forEach(function (k) {
       out[k].forEach(function (r) { Object.keys(r).forEach(function (f) { if (f.charAt(0) === '_') delete r[f]; }); });
     });
@@ -447,8 +468,60 @@
 
     return {
       data: out,
-      settings: { companyName: opts.companyName || tpl.company, companyCode: companyCode, industry: tpl.name, templateId: tpl.id, businessModel: tpl.model || 'B2C', cyclePeriod: cycle, historyMonths: H, horizonMonths: F, priceInflation: inflation, displayScale: 1e9 }
+      settings: Object.assign({ companyName: opts.companyName || tpl.company, companyCode: companyCode, industry: tpl.name, templateId: tpl.id, businessModel: tpl.model || 'B2C', cyclePeriod: cycle, historyMonths: H, horizonMonths: F, priceInflation: inflation, displayScale: 1e9 },
+        flowSettings(tpl, flowRev))
     };
+  }
+
+  /**
+   * داده نمونه چرخه ساده IBP: پروموشن و طرح فروش، نظر ذینفعان، برنامه ورود ماده کلیدی، اقلام منابع و مصارف و تسهیلات
+   */
+  function flowExtras(out, tpl, x) {
+    var R = x.R, nid = x.nid, cycle = x.cycle, fut12 = J.range(cycle, 12);
+    var fams = out.families.filter(function (f) { return !/درون‌گروهی|جانبی/.test(f.name); });
+    var main = fams[0] || out.families[0], second = fams[1] || main;
+    // پروموشن و طرح فروش
+    if (main) out.promotions.push({ id: nid('pm'), name: x.b2c ? 'جشنواره فروش ' + main.name : 'طرح فروش قراردادی ' + main.name, kind: x.b2c ? 'پروموشن' : 'طرح فروش',
+      familyId: main.id, productId: null, startPeriod: J.addMonths(cycle, 1), endPeriod: J.addMonths(cycle, 2), uplift: x.b2c ? 0.12 : 0.08, priceEffect: x.b2c ? -0.04 : -0.02, active: true, note: '' });
+    if (second) out.promotions.push({ id: nid('pm'), name: x.b2c ? 'طرح تشویقی نمایندگان ' + second.name : 'ورود به مشتریان صنعتی جدید', kind: x.b2c ? 'طرح فروش' : 'ورود به بازار جدید',
+      familyId: second.id, productId: null, startPeriod: J.addMonths(cycle, 4), endPeriod: J.addMonths(cycle, 6), uplift: x.b2c ? 0.08 : 0.06, priceEffect: x.b2c ? -0.02 : 0, active: true, note: '' });
+    // نظر ذینفعان
+    out.demandInputs.push({ id: nid('di'), role: 'مدیر فروش', familyId: main ? main.id : null, productId: null, startPeriod: cycle, endPeriod: J.addMonths(cycle, 2), method: 'درصد تغییر', value: 0.05, reason: 'سفارش‌های تأییدشده مشتریان کلیدی', active: true });
+    out.demandInputs.push({ id: nid('di'), role: 'مدیرعامل', familyId: null, productId: null, startPeriod: J.addMonths(cycle, 6), endPeriod: J.addMonths(cycle, 11), method: 'درصد تغییر', value: -0.03, reason: 'احتیاط به‌دلیل شرایط بازار و نقدینگی', active: true });
+    // برنامه ورود ماده کلیدی (حدود ۹۰ تا ۱۰۵٪ نیاز برنامه، با یک ماه کمبود)
+    var keys = out.materials.filter(function (m) { return m.isKey; });
+    keys.forEach(function (m) {
+      var monthly = (x.needOf[m.id] || 0);
+      var short = R.int(3, 8), tight = tpl.code === 'ZNM';   // زرنام: ذرت کمتر از تقاضا تا تخصیص تناژ دیده شود
+      fut12.forEach(function (per, i) {
+        var f = i === short ? 0.55 : tight ? R.range(0.72, 0.86) : R.range(0.9, 1.08);
+        out.materialPurchases.push({ id: nid('mp'), materialId: m.id, period: per, qty: roundTo(monthly * f, 1000), unitPrice: roundTo(m.unitCost * Math.pow(1.02, i), 100), status: i < 2 ? 'قطعی' : i < 4 ? 'سفارش‌شده' : 'برنامه‌ای' });
+      });
+    });
+    // منابع و مصارف: مقیاس از فروش ماهانه برنامه
+    var rev = 0;
+    x.products.forEach(function (p) { rev += (x.consensusNext[p.id][0] || 0) * (p.unitPrice || 0); });
+    var r = function (k) { return roundTo(rev * k, 1e8); };
+    [
+      { name: 'حقوق و دستمزد', direction: 'مصارف', category: 'حقوق و دستمزد', amount: r(0.06), growth: 0.015 },
+      { name: 'سربار و نگهداری کارخانه', direction: 'مصارف', category: 'سربار تولید', amount: r(0.03), growth: 0.02 },
+      { name: 'انرژی (برق، گاز، آب)', direction: 'مصارف', category: 'انرژی و آب', amount: r(0.018), growth: 0.02 },
+      { name: 'هزینه‌های اداری، فروش و توزیع', direction: 'مصارف', category: 'هزینه‌های اداری و فروش', amount: r(0.04), growth: 0.015 },
+      { name: 'مالیات و عوارض', direction: 'مصارف', category: 'مالیات و عوارض', amount: r(0.12), growth: 0, frequency: 'فصلی (هر ۳ ماه)', startPeriod: J.addMonths(cycle, 2) },
+      { name: 'خرید ماشین‌آلات (طرح توسعه)', direction: 'مصارف', category: 'سرمایه‌ای', amount: r(0.35), growth: 0, frequency: 'یک‌باره', startPeriod: J.addMonths(cycle, 5) },
+      { name: 'فروش ضایعات و اقلام جانبی', direction: 'منابع', category: 'سایر منابع', amount: r(0.004), growth: 0 }
+    ].forEach(function (c) {
+      out.cashItems.push(Object.assign({ id: nid('ci'), frequency: 'ماهانه', startPeriod: null, endPeriod: null, note: '' }, c));
+    });
+    out.loans.push({ id: nid('ln'), name: 'تسهیلات سرمایه در گردش (بانک ملت)', principal: r(1.2), drawPeriod: J.addMonths(cycle, -5), annualRate: 0.23, termMonths: 12, graceMonths: 0, method: 'اقساط مساوی', note: 'دریافت‌شده' });
+    out.loans.push({ id: nid('ln'), name: 'تسهیلات خرید ماده اولیه (بانک صادرات)', principal: r(0.9), drawPeriod: J.addMonths(cycle, 2), annualRate: 0.24, termMonths: 9, graceMonths: 3, method: 'اقساط مساوی', note: 'در حال اخذ' });
+    return rev;
+  }
+  function flowSettings(tpl, rev) {
+    var plan = (tpl.plan && tpl.plan.mode) || 'demand';
+    var cashShare = tpl.model === 'B2C' ? 0.2 : 0.3;
+    return { planMode: plan, openingCash: roundTo(rev * 0.35, 1e8), minCash: roundTo(rev * 0.15, 1e8), cashSalesShare: cashShare,
+      openingAR: roundTo(rev * (1 - cashShare) * 1.2, 1e8), openingAP: roundTo(rev * 0.4, 1e8) };
   }
 
   var STEPS = [

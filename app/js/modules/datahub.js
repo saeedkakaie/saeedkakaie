@@ -135,6 +135,29 @@
     host.appendChild(h('div', { style: { marginTop: '8px' } }, modeNote));
   }
 
+  /** ناحیه بارگذاری فایل Excel/CSV با پیش‌نمایش و اعتبارسنجی (در صفحه‌های دیگر هم استفاده می‌شود) */
+  function importZone() {
+    var wrap = h('div');
+    var previewHost = h('div', { style: { marginTop: '14px' } });
+    var input = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', style: { display: 'none' } });
+    var dz = h('div.dropzone', { tabindex: 0, role: 'button', 'aria-label': 'انتخاب فایل' },
+      h('div.dz-icon', { html: icon('cloud', 28) }),
+      h('div.dz-title', 'فایل را اینجا رها کنید یا برای انتخاب کلیک کنید'),
+      h('div.dz-sub', 'Excel (xlsx) با برگه‌های قالب · CSV · پیش از اعمال، همه ردیف‌ها بررسی می‌شوند'), input);
+    dz.addEventListener('click', function () { input.click(); });
+    dz.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+    input.addEventListener('change', function () { handleFile(input.files[0], previewHost); input.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
+    dz.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files[0]; handleFile(f, previewHost); });
+    wrap.appendChild(dz);
+    wrap.appendChild(previewHost);
+    if (pending) drawPreview(previewHost);
+    var last = S.meta('lastImport');
+    if (last && !pending) previewHost.appendChild(h('div.cell-sub', 'آخرین ورود داده: ' + J.isoToJalaliStr(last.at.slice(0, 10)) + ' · ' + last.entities.map(function (k) { return SC.entity(k) ? SC.entity(k).label : k; }).join('، ')));
+    return wrap;
+  }
+
   /* ======================= نمایش ======================= */
   function render(root) {
     var st = S.settings();
@@ -196,23 +219,7 @@
 
     /* بارگذاری */
     var upCard = UI.card({ title: 'بارگذاری فایل داده', sub: 'فایل Excel الگو (همه برگه‌ها یا بخشی از آن‌ها) یا فایل CSV یک بخش', icon: 'upload', span: 7 });
-    var previewHost = h('div', { style: { marginTop: '14px' } });
-    var input = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', style: { display: 'none' } });
-    var dz = h('div.dropzone', { tabindex: 0, role: 'button', 'aria-label': 'انتخاب فایل' },
-      h('div.dz-icon', { html: icon('cloud', 28) }),
-      h('div.dz-title', 'فایل را اینجا رها کنید یا برای انتخاب کلیک کنید'),
-      h('div.dz-sub', 'Excel (xlsx) با برگه‌های الگو · CSV · پیش از اعمال، همه ردیف‌ها بررسی می‌شوند'), input);
-    dz.addEventListener('click', function () { input.click(); });
-    dz.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-    input.addEventListener('change', function () { handleFile(input.files[0], previewHost); input.value = ''; });
-    ['dragenter', 'dragover'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
-    ['dragleave', 'drop'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
-    dz.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files[0]; handleFile(f, previewHost); });
-    upCard.body.appendChild(dz);
-    upCard.body.appendChild(previewHost);
-    if (pending) drawPreview(previewHost);
-    var last = S.meta('lastImport');
-    if (last && !pending) previewHost.appendChild(h('div.cell-sub', 'آخرین ورود داده: ' + J.isoToJalaliStr(last.at.slice(0, 10)) + ' · ' + last.entities.map(function (k) { return SC.entity(k) ? SC.entity(k).label : k; }).join('، ')));
+    upCard.body.appendChild(importZone());
     grid.appendChild(upCard.el);
 
     /* کیفیت داده */
@@ -256,4 +263,5 @@
   }
 
   IBP.register('datahub', { title: 'مرکز داده', render: render });
+  IBP.datahub = { importZone: importZone };
 })(window.IBP = window.IBP || {});
