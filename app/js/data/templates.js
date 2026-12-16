@@ -164,6 +164,13 @@
   /* ============================== آرد زر (B2B) ============================== */
   T.push({
     plan: { mode: 'supply', anchors: ['گندم'] },
+    // جدول بازدهی (نمونه؛ با بازدهی واقعی هر نوع گندم جایگزین شود)
+    processes: [
+      { name: 'آسیاب گندم نان', input: { name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000 }, mills: ['آسیاب ۱', 'آسیاب ۲'],
+        outputs: [{ kind: 'اصلی', families: ['BAK', 'IND'], share: 0.78 }, { kind: 'جانبی', item: 'سبوس گندم', share: 0.16 }, { kind: 'جانبی', item: 'نخاله و پوسته', share: 0.04 }, { kind: 'افت', share: 0.02 }] },
+      { name: 'آسیاب گندم دوروم', input: { name: 'گندم دوروم', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 260000 }, mills: ['آسیاب دوروم'],
+        outputs: [{ kind: 'اصلی', families: ['ICF'], share: 0.74 }, { kind: 'جانبی', item: 'سبوس گندم', share: 0.18 }, { kind: 'جانبی', item: 'نخاله و پوسته', share: 0.06 }, { kind: 'افت', share: 0.02 }] }
+    ],
     id: 'ardzar', code: 'ARZ', name: 'گندم و آرد', company: 'آرد زر', model: 'B2B', icon: 'stack', grad: 'linear-gradient(135deg,#d6b26b,#a16207)',
     plants: [{ name: 'کارخانه آرد زر', site: 'آرد زر' }],
     channels: [
@@ -218,6 +225,15 @@
   var CORN = { name: 'ذرت دانه‌ای', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 200000, key: true };
   T.push({
     plan: { mode: 'supply', anchors: ['ذرت'] },
+    // آسیاب‌کاری مرطوب ذرت: نشاسته/شربت اصلی، جوانه، گلوتن و فیبر جانبی (بازدهی بر پایه ماده خشک؛ نمونه)
+    processes: [
+      { name: 'آسیاب‌کاری مرطوب ذرت', recipe: 'نشاسته', input: CORN, outputs: [{ kind: 'اصلی', families: ['STA'], items: ['نشاسته ذرت (درون‌گروهی)'], share: 0.64 },
+        { kind: 'جانبی', item: 'جوانه ذرت', share: 0.07 }, { kind: 'جانبی', item: 'گلوتن میل ۶۰٪', share: 0.055 }, { kind: 'جانبی', item: 'فیبر ذرت', share: 0.195 }, { kind: 'افت', share: 0.04 }] },
+      { name: 'آسیاب‌کاری مرطوب ذرت', recipe: 'گلوکز', input: CORN, outputs: [{ kind: 'اصلی', families: ['GLU'], items: ['گلوکز مایع (درون‌گروهی)'], share: 0.62 },
+        { kind: 'جانبی', item: 'جوانه ذرت', share: 0.07 }, { kind: 'جانبی', item: 'گلوتن میل ۶۰٪', share: 0.055 }, { kind: 'جانبی', item: 'فیبر ذرت', share: 0.195 }, { kind: 'افت', share: 0.06 }] },
+      { name: 'آسیاب‌کاری مرطوب ذرت', recipe: 'فروکتوز', input: CORN, outputs: [{ kind: 'اصلی', families: ['HFS'], share: 0.59 },
+        { kind: 'جانبی', item: 'جوانه ذرت', share: 0.07 }, { kind: 'جانبی', item: 'گلوتن میل ۶۰٪', share: 0.055 }, { kind: 'جانبی', item: 'فیبر ذرت', share: 0.195 }, { kind: 'افت', share: 0.09 }] }
+    ],
     id: 'zarnam', code: 'ZNM', name: 'فرآوری ذرت (نشاسته، گلوکز، فروکتوز)', company: 'زرنام', model: 'B2B', icon: 'flask', grad: 'linear-gradient(135deg,#facc15,#16a34a)',
     plants: [{ name: 'کارخانه زرنام', site: 'زرنام' }],
     channels: [
@@ -268,7 +284,7 @@
       },
       {
         code: 'ICZ', name: 'فروش درون‌گروهی ذرت', uom: 'تن', kg: [1000, 1000], intercompany: true, itemVolume: [60, 6, 1460], bulk: true,
-        items: ['گلوکز مایع (درون‌گروهی)', 'نشاسته ذرت (درون‌گروهی)', 'جوانه ذرت'],
+        items: ['گلوکز مایع (درون‌گروهی)', 'نشاسته ذرت (درون‌گروهی)', 'جوانه ذرت'], byproductItems: ['جوانه ذرت'],
         price: [2e8, 6.2e8], cost: [0.7, 0.82], volume: [60, 700], uph: [2, 6], shelfLife: 180,
         season: [1.1, 0.9, 0.9, 0.9, 0.9, 1.0, 1.15, 1.05, 1.0, 1.0, 1.05, 1.2],
         events: { ramadan: 0.1, muharram: 0 },
@@ -281,6 +297,15 @@
   /* ============================== روغن زر (B2B) ============================== */
   T.push({
     plan: { mode: 'supply', anchors: ['جوانه', 'روغن خام'] },
+    // پرس و استخراج: روغن خام اصلی، کنجاله جانبی (نمونه)
+    processes: [
+      { name: 'پرس جوانه ذرت', input: { name: 'جوانه ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 450000, key: true, internal: { company: 'ZNM', product: 'ICZ-103' } }, mills: ['خط پرس و استخراج'],
+        outputs: [{ kind: 'اصلی', items: ['روغن خام ذرت'], share: 0.45 }, { kind: 'جانبی', item: 'کنجاله جوانه ذرت', share: 0.52 }, { kind: 'افت', share: 0.03 }] },
+      { name: 'پرس دانه سویا', input: { name: 'دانه سویا وارداتی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 380000 }, mills: ['خط پرس و استخراج'],
+        outputs: [{ kind: 'اصلی', items: ['روغن خام سویا'], share: 0.18 }, { kind: 'جانبی', item: 'کنجاله سویا', share: 0.78 }, { kind: 'افت', share: 0.04 }] },
+      { name: 'پرس دانه کلزا', input: { name: 'دانه کلزا', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 420000 }, mills: ['خط پرس و استخراج'],
+        outputs: [{ kind: 'اصلی', items: ['روغن خام کلزا'], share: 0.40 }, { kind: 'جانبی', item: 'کنجاله کلزا', share: 0.57 }, { kind: 'افت', share: 0.03 }] }
+    ],
     id: 'roghan', code: 'ROG', name: 'روغن خام، جوانه و کنجاله', company: 'روغن زر', model: 'B2B', icon: 'flask', grad: 'linear-gradient(135deg,#fde047,#ca8a04)',
     plants: [{ name: 'کارخانه روغن زر', site: 'روغن زر' }],
     channels: [
@@ -299,7 +324,7 @@
         season: [1.05, 0.95, 0.95, 0.95, 0.95, 1.0, 1.0, 1.0, 1.0, 1.0, 1.05, 1.1],
         events: { ramadan: 0.1, muharram: 0.15 },
         lines: ['خط پرس و استخراج'],
-        materials: [{ name: 'جوانه ذرت', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 450000, ratio: 2.2, key: true, internal: { company: 'ZNM', product: 'ICZ-103' } }, { name: 'دانه سویا وارداتی', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 380000, ratio: 2.4 }]
+        materials: []
       },
       {
         code: 'MEL', name: 'کنجاله', uom: 'تن', kg: [1000, 1000], bulk: true, byproduct: true,
@@ -326,6 +351,10 @@
   // مثل آرد زر، گندم‌محور: موجودی گندم سقف تناژ آرد را می‌سازد؛ آرد ستاره ماکارونی را به زرماکارون می‌فروشد
   T.push({
     plan: { mode: 'supply', anchors: ['گندم'] },
+    processes: [
+      { name: 'آسیاب گندم نان', input: { name: 'گندم نان', type: 'مواد اولیه', uom: 'کیلوگرم', cost: 210000 }, mills: ['آسیاب ۱', 'آسیاب ۲'],
+        outputs: [{ kind: 'اصلی', families: ['BAK', 'IND', 'ICM'], share: 0.78 }, { kind: 'جانبی', item: 'سبوس گندم', share: 0.16 }, { kind: 'جانبی', item: 'نخاله و پوسته', share: 0.04 }, { kind: 'افت', share: 0.02 }] }
+    ],
     id: 'mahestan', code: 'MHS', name: 'گندم و آرد', company: 'مهستان', model: 'B2B', icon: 'stack', grad: 'linear-gradient(135deg,#34d399,#0f766e)',
     plants: [{ name: 'کارخانه آرد مهستان', site: 'مهستان' }],
     channels: [
@@ -385,10 +414,11 @@
   function buyersOf(companyCode, productCode) {
     var out = [];
     T.forEach(function (t) {
-      t.families.forEach(function (f) {
-        f.materials.forEach(function (m) {
-          if (m.internal && m.internal.company === companyCode && m.internal.product === productCode && out.indexOf(t.code) < 0) out.push(t.code);
-        });
+      var mats = [];
+      t.families.forEach(function (f) { mats = mats.concat(f.materials); });
+      (t.processes || []).forEach(function (p) { mats.push(p.input); });
+      mats.forEach(function (m) {
+        if (m.internal && m.internal.company === companyCode && m.internal.product === productCode && out.indexOf(t.code) < 0) out.push(t.code);
       });
     });
     return out;

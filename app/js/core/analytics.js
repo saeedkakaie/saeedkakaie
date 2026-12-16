@@ -39,8 +39,11 @@
           var m = byPeriod.get(s.period);
           if (!m) { m = new Map(); byPeriod.set(s.period, m); }
           var r = m.get(s.productId);
-          if (!r) { r = { qty: 0, revenue: 0 }; m.set(s.productId, r); }
-          r.qty += s.qty; r.revenue += s.revenue;
+          if (!r) { r = { qty: 0, revenue: 0, adjustedQty: 0, stockout: false }; m.set(s.productId, r); }
+          r.qty += s.qty || 0; r.revenue += s.revenue || 0;
+          // فروش پایه اصلاح‌شده: اگر برای ماه کمبود موجودی ثبت شده، مقدار اصلاح‌شده مبنای پیش‌بینی است
+          r.adjustedQty += (s.adjustedQty !== undefined && s.adjustedQty !== null && s.adjustedQty !== '') ? Number(s.adjustedQty) || 0 : (s.qty || 0);
+          if (s.stockout) r.stockout = true;
         });
         return byPeriod;
       });
@@ -105,6 +108,11 @@
         return out;
       });
     },
+    /** نسخه مبنای برنامه یک چرخه: «تأییدشده» اگر برنامه تأیید شده، وگرنه «اجماعی» (یک منبع برای مالی، هلدینگ، تأمین و هشدارها) */
+    planVersion: function (cycle) {
+      cycle = cycle || A.ctx().cycle;
+      return A.forecastMap('تأییدشده', cycle).size > 0 ? 'تأییدشده' : 'اجماعی';
+    },
     forecastQty: function (productId, period, version, cycle) {
       var m = A.forecastMap(version || 'اجماعی', cycle || A.ctx().cycle).get(productId);
       return m ? (m.get(period) || 0) : 0;
@@ -135,7 +143,16 @@
         var w = new Map();
         S.all('customers').forEach(function (c) { w.set(c.channelId, (w.get(c.channelId) || 0) + 1); });
         var tw = 0, t = 0;
-        chs.forEach(function (c) { var n = w.get(c.id) || 0; tw += n; t += n * (c.discount || 0); });
+        // وزن هر کانال = درآمد ۱۲ ماه گذشته مشتریان آن (نه تعداد مشتری)؛ بدون فروش: تعداد مشتری
+        var rev = new Map(), cust = new Map(), cyc = A.ctx().cycle, from = J.addMonths(cyc, -12);
+        S.all('customers').forEach(function (c) { cust.set(c.id, c.channelId); });
+        S.all('salesActuals').forEach(function (x) {
+          if (x.period < from || x.period >= cyc) return;
+          var ch = cust.get(x.customerId); if (!ch) return;
+          rev.set(ch, (rev.get(ch) || 0) + (x.revenue || 0));
+        });
+        var useRev = Array.from(rev.values()).some(function (v) { return v > 0; });
+        chs.forEach(function (c) { var n = useRev ? Math.max(0, rev.get(c.id) || 0) : (w.get(c.id) || 0); tw += n; t += n * (c.discount || 0); });
         return tw ? t / tw : 0;
       });
     },
@@ -217,11 +234,8 @@
     },
 
     /* ---------------- ظرفیت ---------------- */
-    resourceCapacity: function (res) {
-      var plant = S.get('plants', res.plantId);
-      var days = plant && plant.workingDays ? plant.workingDays : 25;
-      return (res.shifts || 1) * (res.hoursPerShift || 8) * days * (res.efficiency || 1);
-    },
+    /** ساعت در دسترس منبع (با ماه: از تقویم کاری همان ماه) */
+    resourceCapacity: function (res, period) { return IBP.pc.resourceHours(res, period); },
     /** بار هر منبع در دوره‌ها بر اساس پیش‌بینی اجماعی و مسیر تولید اصلی */
     capacityLoad: function (periods) {
       var key = 'cap:' + periods.join(',');
@@ -234,6 +248,7 @@
         return S.all('resources').map(function (res) {
           var cap = A.resourceCapacity(res);
           var rows = periods.map(function (per) {
+            var cap = A.resourceCapacity(res, per);
             var hours = 0;
             primary.forEach(function (r, pid) {
               if (r.resourceId !== res.id || !r.unitsPerHour) return;

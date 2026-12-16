@@ -80,7 +80,7 @@
       plants: [], warehouses: [], resources: [], families: [], products: [], routings: [],
       suppliers: [], materials: [], bom: [], channels: [], regions: [], customers: [],
       salesActuals: [], forecasts: [], budgets: [], inventory: [], materialInventory: [], cycleSteps: [],
-      promotions: [], demandInputs: [], materialPurchases: [], cashItems: [], loans: [],
+      promotions: [], demandInputs: [], materialPurchases: [], cashItems: [], loans: [], processYields: [], calendar: [],
       events: [], eventImpacts: [], demandAdjustments: [], actions: []
     };
 
@@ -213,6 +213,9 @@
       return rec;
     }
     var shared = tpl.sharedMaterials.map(material);
+    // ماده ورودی فرایندها (گندم، ذرت، جوانه، دانه روغنی)
+    var procs = (tpl.processes || []).map(function (pc) { return { spec: pc, input: material(pc.input) }; });
+    var procInputIds = procs.map(function (x) { return x.input.id; });
 
     /* ---------- خانواده، محصول، خط تولید ---------- */
     var products = [];
@@ -260,6 +263,8 @@
         };
         if (!b2c) p._noise = R.pick([0.06, 0.08, 0.1, 0.14, 0.18]);
         if (f.intercompany) p._buyers = IBP.templates.buyersOf(tpl.code, p.code);
+        // محصول جانبی (سبوس، کنجاله، گلوتن، جوانه …): از ورودی فرایند به دست می‌آید؛ مسیر تولید ندارد
+        p._byproduct = !!f.byproduct || (f.byproductItems || []).indexOf(item) >= 0;
         if (b2c && ii === 1 && fi < 2 && lifecycle !== 'معرفی' && !f.intercompany) {
           p._cannibalOf = products[products.length - 1].id; p._sporadic = false;
           products[products.length - 1]._noise = 0.16; products[products.length - 1]._sporadic = false;
@@ -269,8 +274,8 @@
         products.push(p);
 
         var primary = lines.length > 1 && ii % 2 === 1 ? lines[1] : lines[0];
-        out.routings.push({ id: nid('rt'), productId: p.id, resourceId: primary.id, unitsPerHour: 0, setupHours: R.pick([0.5, 1, 1.5, 2]), priority: 1, _p: p });
-        if (lines.length > 1) {
+        if (!p._byproduct) out.routings.push({ id: nid('rt'), productId: p.id, resourceId: primary.id, unitsPerHour: 0, setupHours: R.pick([0.5, 1, 1.5, 2]), priority: 1, _p: p });
+        if (lines.length > 1 && !p._byproduct) {
           var alt = primary === lines[0] ? lines[1] : lines[0];
           out.routings.push({ id: nid('rt'), productId: p.id, resourceId: alt.id, unitsPerHour: 0, setupHours: 2, priority: 2, _p: p, _alt: true });
         }
@@ -279,6 +284,7 @@
         var withRatio = f.materials.some(function (m) { return m.ratio || m.perKg; });
         var picks = withRatio || famMats.length <= 2 ? famMats.slice() : R.shuffle(famMats).slice(0, R.int(2, Math.min(3, famMats.length)));
         var nInternal = picks.filter(function (m) { return m.internalCompany; }).length;
+        if (p._byproduct) picks = picks.filter(function (m) { return procInputIds.indexOf(m.id) < 0 && !(m.name === 'ذرت دانه‌ای'); });
         var bomLines = picks.concat(f.bulk ? [] : shared.slice(0, 1)).map(function (m) {
           var spec = f.materials.filter(function (x) { return x.name === m.name; })[0] || {};
           if (spec.ratio) return { m: m, q: p.unitWeightKg * spec.ratio * R.range(0.97, 1.03), fixed: true };
@@ -306,6 +312,36 @@
         }
       });
     });
+
+    /* ---------- جدول بازدهی فرایند (هم‌محصولی) ---------- */
+    var famByCode = {};
+    out.families.forEach(function (fm) { famByCode[fm.code] = fm; });
+    var prodByName = {};
+    products.forEach(function (p) { if (!prodByName[p.name]) prodByName[p.name] = p; });
+    var mainProc = {};
+    procs.forEach(function (pc) {
+      var sp = pc.spec, mills = (sp.mills || []).map(function (n) { return linesByName[n]; }).filter(Boolean);
+      sp.outputs.forEach(function (o) {
+        var base = { process: sp.name, recipe: sp.recipe || '', inputMaterialId: pc.input.id, kind: o.kind, share: o.share, resourceId: mills[0] ? mills[0].id : null, validFrom: null, validTo: null };
+        if (o.kind === 'اصلی') {
+          (o.families || []).forEach(function (fc) {
+            var fm = famByCode[fc]; if (!fm) return;
+            out.processYields.push(Object.assign({ id: nid('py'), outputFamilyId: fm.id, outputProductId: null }, base));
+            products.forEach(function (p) { if (p.familyId === fm.id && !p._byproduct) mainProc[p.id] = { input: pc.input, share: o.share, mills: mills }; });
+          });
+          (o.items || []).forEach(function (nm) {
+            var p = prodByName[nm]; if (!p) return;
+            out.processYields.push(Object.assign({ id: nid('py'), outputFamilyId: null, outputProductId: p.id }, base));
+            mainProc[p.id] = { input: pc.input, share: o.share, mills: mills };
+          });
+        } else if (o.kind === 'جانبی') {
+          var bp = prodByName[o.item]; if (!bp) return;
+          out.processYields.push(Object.assign({ id: nid('py'), outputFamilyId: null, outputProductId: bp.id }, base));
+        } else out.processYields.push(Object.assign({ id: nid('py'), outputFamilyId: null, outputProductId: null }, base));
+      });
+    });
+    // مصرف ماده ورودی خروجی اصلی از جدول بازدهی خوانده می‌شود؛ ردیف BOM همان ماده حذف می‌شود (یک منبع)
+    out.bom = out.bom.filter(function (b) { var mp = mainProc[b.productId]; return !(mp && mp.input.id === b.materialId); });
 
     /* ---------- تقاضای «واقعی» زیربنایی (با اثر مناسبت‌های قمری) ---------- */
     function lunar(p, per) {
@@ -420,6 +456,22 @@
         r.unitsPerHour = Math.max(0.1, Math.round(main.unitsPerHour * R.range(0.7, 0.95) * 10) / 10);
       }
     });
+    // آسیاب و پرس: ظرفیت بر حسب تن ماده ورودی در ساعت؛ نرخ هر محصول از جدول بازدهی
+    var millIds = {};
+    procs.forEach(function (pc) { (pc.spec.mills || []).forEach(function (n) { if (linesByName[n]) millIds[linesByName[n].id] = true; }); });
+    out.resources.forEach(function (res) {
+      if (!millIds[res.id]) return;
+      var rts = out.routings.filter(function (r) { return r.resourceId === res.id && mainProc[r.productId]; });
+      if (!rts.length || out.routings.some(function (r) { return r.resourceId === res.id && !r._alt && !mainProc[r.productId]; })) return;
+      var w = 0, t = 0;
+      rts.forEach(function (r) {
+        var mp = mainProc[r.productId], kgIn = r._p.unitWeightKg / mp.share;
+        var vol = r._alt ? 0.2 : consensusNext[r.productId].slice(0, 12).reduce(function (a, b) { return a + b; }, 0) / 12 + 1;
+        w += vol; t += vol * r.unitsPerHour * kgIn / 1000;
+      });
+      res.inputTonsPerHour = Math.round(t / w * 100) / 100;
+      rts.forEach(function (r) { var mp = mainProc[r.productId]; r.unitsPerHour = Math.max(0.1, Math.round(res.inputTonsPerHour * 1000 / (r._p.unitWeightKg / mp.share) * 10) / 10); });
+    });
 
     /* ---------- موجودی ---------- */
     var asOf = lastDayIso(J.addMonths(cycle, -1));
@@ -435,13 +487,30 @@
     });
     var needOf = {};
     out.bom.forEach(function (b) { needOf[b.materialId] = (needOf[b.materialId] || 0) + (consensusNext[b.productId][0] || 0) * b.qtyPer * (1 + b.scrap); });
+    Object.keys(mainProc).forEach(function (pid) {
+      var mp = mainProc[pid], p = products.filter(function (x) { return x.id === pid; })[0];
+      needOf[mp.input.id] = (needOf[mp.input.id] || 0) + (consensusNext[pid][0] || 0) * p.unitWeightKg / mp.share;
+    });
     out.materials.forEach(function (m) { if (m.madeFromId) needOf[m.madeFromId] = (needOf[m.madeFromId] || 0) + (needOf[m.id] || 0) * (m.madeFromRatio || 1); });
     out.materials.forEach(function (m) {
       var need = needOf[m.id] || 0;
       if (m.madeFromId) need *= 0.3;   // موجودی کم نیمه‌ساخته
+      var oo = R() < 0.5 ? Math.round(need * R.range(0.3, 1)) : 0;
       out.materialInventory.push({
         id: nid('mi'), materialId: m.id, warehouseId: plantWh[plant.id].rm.id,
-        qty: Math.round(need * R.range(0.2, 2.2)), onOrder: R() < 0.5 ? Math.round(need * R.range(0.3, 1)) : 0, asOf: asOf
+        qty: Math.round(need * R.range(0.2, 2.2)), onOrder: 0, asOf: asOf
+      });
+      // سفارش باز: ردیف «سفارش‌شده» با شماره سفارش و ماه ورود (برای ماده کلیدی در برنامه ورود آمده است)
+      if (oo > 0 && !m.isKey && !m.madeFromId) {
+        var lt = Math.max(0, Math.ceil(((m.leadTimeDays || 0) - 5) / 30));
+        out.materialPurchases.push({ id: nid('mp'), materialId: m.id, period: J.addMonths(cycle, Math.max(0, lt - 1)), qty: oo, unitPrice: null, status: 'سفارش‌شده', poNumber: 'PO-' + companyCode + '-' + (4100 + out.materialPurchases.length) });
+      }
+    });
+    // تقویم کاری: نوروز و پایان سال
+    out.plants.forEach(function (pl) {
+      J.range(cycle, 18).forEach(function (per) {
+        var mo = J.month(per), wd = mo === 1 ? 18 : mo === 12 ? 23 : pl.workingDays;
+        if (wd !== pl.workingDays) out.calendar.push({ id: nid('cl'), plantId: pl.id, period: per, workingDays: wd });
       });
     });
 
@@ -495,7 +564,8 @@
       var short = R.int(3, 8), tight = tpl.code === 'ZNM';   // زرنام: ذرت کمتر از تقاضا تا تخصیص تناژ دیده شود
       fut12.forEach(function (per, i) {
         var f = i === short ? 0.55 : tight ? R.range(0.72, 0.86) : R.range(0.9, 1.08);
-        out.materialPurchases.push({ id: nid('mp'), materialId: m.id, period: per, qty: roundTo(monthly * f, 1000), unitPrice: roundTo(m.unitCost * Math.pow(1.02, i), 100), status: i < 2 ? 'قطعی' : i < 4 ? 'سفارش‌شده' : 'برنامه‌ای' });
+        var stt = i < 2 ? 'قطعی' : i < 4 ? 'سفارش‌شده' : 'برنامه‌ای';
+        out.materialPurchases.push({ id: nid('mp'), materialId: m.id, period: per, qty: roundTo(monthly * f, 1000), unitPrice: roundTo(m.unitCost * Math.pow(1.02, i), 100), status: stt, poNumber: stt === 'برنامه‌ای' ? '' : 'PO-' + tpl.code + '-' + (5000 + i) + '-' + m.code });
       });
     });
     // منابع و مصارف: مقیاس از فروش ماهانه برنامه

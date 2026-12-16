@@ -1,27 +1,23 @@
 /*
- * برنامه‌ریزی تأمین (فاز ۴): برنامه تولید با محدودیت ظرفیت (MPS)، پیش‌بینی موجودی، ذخیره اطمینان و نیاز مواد (MRP).
+ * برنامه‌ریزی تأمین: برنامه تولید با محدودیت ظرفیت (MPS)، پیش‌بینی موجودی، ذخیره اطمینان و نیاز مواد (MRP).
  *
- * ورودی: برنامه اجماعی چرخه جاری (یا آماری اگر اجماعی ثبت نشده)، موجودی ابتدای دوره، مسیرهای تولید و ظرفیت خطوط، BOM و موجودی مواد.
+ * یک منبع: برنامه جاری (current) همان برنامه چرخه IBP است (IBP.flow) تا صفحه‌های تأمین، مالی، داشبورد و هلدینگ
+ * همه یک عدد ببینند. این فایل موتور برنامه تولید را برای چرخه و سناریوها فراهم می‌کند.
  *
- * ذخیره اطمینان:
- *   آماری: SS = z(سطح خدمت) × σ خطای نسبی پیش‌بینی × تقاضای ماه × √(زمان بازپرسازی بر حسب ماه)
- *          σ از خطای بک‌تست روش منتخب (یا ضریب تغییرات فروش) گرفته می‌شود؛ سقف آن با ماندگاری محصول محدود است.
- *   روز:   SS = روز ذخیره اطمینان محصول ÷ ۳۰ × تقاضای ماه
- *
- * برنامه تولید (روش ابتکاری داخل برنامه):
- *   برای هر ماه و هر محصول (به ترتیب اولویت ABC) نیاز خالص = تقاضا + ذخیره اطمینان − موجودی؛ گرد به اندازه بچ.
- *   تخصیص به ترتیب: ظرفیت عادی خط اصلی ← خط جایگزین ← پیش‌ساخت در ماه‌های قبل (با رعایت ماندگاری)
- *   ← اضافه‌کاری (تا سقف تنظیمات) ← کمبود.
- *   در موتور پایتون همین مسئله با برنامه‌ریزی خطی (کمینه‌سازی هزینه نگهداری، اضافه‌کاری، خط جایگزین و کمبود) حل می‌شود.
- *
- * MRP: نیاز ناخالص مواد = تولید × مقدار در BOM × (۱ + ضایعات)؛ نیاز خالص با موجودی، سفارش در راه و ذخیره اطمینان مواد؛
- *   سفارش برنامه‌ریزی‌شده با حداقل سفارش (MOQ) و صدور به اندازه زمان تأمین زودتر. مواد درون‌گروهی = تقاضا برای شرکت تأمین‌کننده.
+ * برنامه تولید (روش ابتکاری، دو مرحله‌ای):
+ *   مرحله ۱ — تقاضا: برای هر ماه و هر محصول (به ترتیب اولویت) نیاز خالص = تقاضا − موجودی؛ گرد به اندازه بچ.
+ *     تخصیص: ظرفیت عادی خط اصلی ← خط جایگزین ← پیش‌ساخت در ماه‌های قبل (با رعایت ماندگاری) ← اضافه‌کاری ← کمبود.
+ *   مرحله ۲ — ذخیره اطمینان: فقط با ظرفیت باقی‌مانده پس از تقاضای همه محصولات (بدون پیش‌ساخت).
+ *   هر تخصیص: ساعت = مقدار ÷ نرخ + زمان راه‌اندازی (یک بار برای هر محصول، خط و ماه)؛ ظرفیت هر ماه از تقویم کاری.
+ *   محدودیت مواد (اختیاری): تولید هر ماه از موجودی تجمعی مواد در دسترس بیشتر نمی‌شود؛ ماده گلوگاه ثبت می‌شود.
+ *   محصول جانبی (سبوس، کنجاله …) برنامه جدا ندارد؛ تولید آن = ورودی فرایند × سهم (جدول بازدهی).
+ *   بازنویسی دستی MPS (mpsOverrides) مقدار تولید همان ماه را تعیین می‌کند.
+ *   در موتور پایتون همین مسئله با برنامه‌ریزی خطی حل می‌شود؛ نتیجه فقط با وضعیت «بهینه» و اثر انگشت ورودی‌ها استفاده می‌شود.
  */
 (function (IBP) {
   'use strict';
 
   var J = IBP.jalali, S = IBP.store, A = IBP.analytics;
-  var cache = { v: -1, key: '' };
 
   function zOf(p) {
     // تابع معکوس نرمال (تقریب Acklam) برای سطح خدمت
@@ -38,142 +34,210 @@
     q = p - 0.5; r = q * q;
     return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
   }
+  function zeros(n) { return new Array(n).fill(0); }
 
   function options(o) {
     var st = S.settings();
     o = o || {};
     return {
-      months: o.months || Math.min(st.horizonMonths || 18, 18),
+      months: o.months || 12,
       serviceLevel: o.serviceLevel || st.serviceLevelTarget || 0.95,
       ssMethod: o.ssMethod || st.ssMethod || 'statistical',
       overtimePct: o.overtimePct !== undefined ? o.overtimePct : (st.overtimePct !== undefined ? st.overtimePct : 0.1),
       prebuildMonths: o.prebuildMonths !== undefined ? o.prebuildMonths : (st.prebuildMonths !== undefined ? st.prebuildMonths : 3),
       productionLeadDays: o.productionLeadDays || st.productionLeadDays || 7,
-      version: o.version || st.supplyVersion || 'اجماعی',
+      version: o.version || st.supplyVersion || null,
       overrides: o.overrides || S.meta('mpsOverrides') || {},
       demandFactor: o.demandFactor || null,     // سناریو: ضریب تقاضا (عدد یا {familyId: ضریب})
-      demandMap: o.demandMap || null,           // چرخه ساده: تقاضای تأییدشده (Map محصول → آرایه ماهانه)
-      ssFn: o.ssFn || null,                     // چرخه ساده: ذخیره اطمینان استاندارد (محصول، تقاضا، خطای نسبی) → آرایه
-      capacityFactor: o.capacityFactor || 1     // سناریو: ضریب ظرفیت همه خطوط
+      demandMap: o.demandMap || null,           // چرخه: تقاضای تأییدشده (Map محصول → آرایه ماهانه)
+      ssFn: o.ssFn || null,                     // ذخیره اطمینان (محصول، تقاضا) → آرایه؛ پیش‌فرض: تابع مشترک چرخه
+      capacityFactor: o.capacityFactor || 1,    // سناریو: ضریب ظرفیت همه خطوط
+      order: o.order || null,                   // ترتیب اولویت محصولات (شناسه‌ها)
+      gate: o.gate || null,                     // محدودیت مواد (IBP.flow.materialGate)
+      twoPhase: o.twoPhase !== undefined ? o.twoPhase : st.ssTwoPhase !== false
     };
   }
 
-  /** داده پایه برنامه: محصولات، تقاضا، موجودی، مسیرها، ظرفیت */
+  /** داده پایه برنامه: محصولات، تقاضا، موجودی، مسیرها، ظرفیت ماهانه */
   function inputs(opts) {
     var o = options(opts), ctx = A.ctx(), cycle = ctx.cycle;
     var periods = J.range(cycle, o.months);
-    var fmap = A.forecastMap(o.version, cycle);
+    var ver = o.version || A.planVersion(cycle);
+    var fmap = A.forecastMap(ver, cycle);
+    if (!fmap.size) fmap = A.forecastMap('اجماعی', cycle);
     if (!fmap.size) fmap = A.forecastMap('آماری', cycle);
-    var inv = A.inventoryByProduct(), run = S.meta('statRun');
-    var z = zOf(o.serviceLevel), L = 1 + o.productionLeadDays / 30;
+    var inv = A.inventoryByProduct();
+    var z = zOf(o.serviceLevel);
+    var md = IBP.pc.model(cycle);
     var rank = { A: 0, B: 1, C: 2 };
-    var products = S.all('products').filter(function (p) { return p.active !== false && p.lifecycle !== 'توقف'; })
-      .sort(function (a, b) { return (a.abc in rank ? rank[a.abc] : 2) - (b.abc in rank ? rank[b.abc] : 2) || (b.unitPrice || 0) - (a.unitPrice || 0); });
-    var hist = J.range(J.addMonths(cycle, -12), 12), si = A.salesIndex();
+    var products = S.all('products').filter(function (p) { return p.active !== false && p.lifecycle !== 'توقف'; });
+    if (o.order) {
+      var pos = {};
+      o.order.forEach(function (id, i) { pos[id] = i; });
+      products.sort(function (a, b) { return (pos[a.id] !== undefined ? pos[a.id] : 1e9) - (pos[b.id] !== undefined ? pos[b.id] : 1e9); });
+    } else {
+      products.sort(function (a, b) { return (a.abc in rank ? rank[a.abc] : 2) - (b.abc in rank ? rank[b.abc] : 2) || (b.unitPrice || 0) - (a.unitPrice || 0); });
+    }
+    var resById = {};
+    S.all('resources').forEach(function (r) { resById[r.id] = r; });
     var routes = {};
-    S.all('routings').forEach(function (r) { if (r.unitsPerHour > 0) (routes[r.productId] = routes[r.productId] || []).push(r); });
+    S.all('routings').forEach(function (r) {
+      var res = resById[r.resourceId], mp = md.mainOf[r.productId], p = S.get('products', r.productId);
+      var uph = r.unitsPerHour;
+      // آسیاب / پرس: نرخ هر محصول از ظرفیت ورودی (تن در ساعت) و سهم خروجی اصلی
+      if (res && res.inputTonsPerHour > 0 && mp && p && p.unitWeightKg > 0) uph = res.inputTonsPerHour * 1000 / (p.unitWeightKg / mp.main);
+      if (!(uph > 0)) return;
+      (routes[r.productId] = routes[r.productId] || []).push(Object.assign({}, r, { unitsPerHour: uph }));
+    });
     Object.keys(routes).forEach(function (k) { routes[k].sort(function (a, b) { return (a.priority || 1) - (b.priority || 1); }); });
+    var ssFn = o.ssFn || (IBP.flow && IBP.flow.ssFunction ? IBP.flow.ssFunction() : null);
 
     var items = products.map(function (p) {
       var df = !o.demandFactor ? 1 : typeof o.demandFactor === 'number' ? o.demandFactor : (o.demandFactor[p.familyId] !== undefined ? o.demandFactor[p.familyId] : (o.demandFactor.all || 1));
       var dm = o.demandMap ? o.demandMap.get(p.id) : null;
       var dem = o.demandMap ? periods.map(function (per, t) { return dm && dm[t] ? dm[t] : 0; })
         : periods.map(function (per) { var m = fmap.get(p.id); return (m ? (m.get(per) || 0) : 0) * df; });
-      // σ نسبی خطای پیش‌بینی: بک‌تست روش منتخب، در غیر این صورت ضریب تغییرات فروش ۱۲ ماه
-      var rel = null, rp = run && run.cycle === cycle && run.products ? run.products[p.id] : null;
-      if (rp) { var mt = rp.metrics && rp.metrics[rp.method]; rel = mt && mt.rmse !== null && mt.rmse !== undefined ? mt.rmse : rp.score; }
-      if (rel === null || rel === undefined) {
-        var ys = hist.map(function (per) { var m = si.get(per), v = m && m.get(p.id); return v ? v.qty : 0; });
-        var mu = A.sum(ys) / ys.length || 0, sd = Math.sqrt(A.sum(ys, function (v) { return (v - mu) * (v - mu); }) / ys.length);
-        rel = mu > 0 ? Math.min(1, 0.6 * sd / mu) : 0.3;
-      }
-      rel = Math.min(1.2, Math.max(0.03, rel));
+      var byp = !!md.byOf[p.id];
+      var rel = IBP.pc.relError(p, cycle);
       var shelfM = p.shelfLifeDays ? p.shelfLifeDays / 30 : 99;
-      var ss = o.ssFn ? o.ssFn(p, dem, rel) : dem.map(function (d, t) {
-        var nxt = dem[t + 1] !== undefined ? (d + dem[t + 1]) / 2 : d;
-        var v = o.ssMethod === 'days' ? (p.safetyStockDays || 0) / 30 * nxt : z * rel * nxt * Math.sqrt(L);
-        return Math.max(0, Math.min(v, nxt * Math.max(0.1, shelfM * 0.4)));
-      });
+      var ss = byp ? zeros(periods.length) : ssFn ? ssFn(p, dem, rel) : dem.map(function () { return 0; });
       return {
-        product: p, demand: dem, ss: ss, rel: rel, open: inv.get(p.id) || 0, shelfMonths: shelfM,
-        batch: p.batchSize > 0 ? p.batchSize : 0, routes: routes[p.id] || [],
+        product: p, demand: dem, ss: ss, rel: rel, open: inv.get(p.id) || 0, shelfMonths: shelfM, byproduct: byp,
+        batch: p.batchSize > 0 ? p.batchSize : 0, routes: byp ? [] : (routes[p.id] || []),
         maxCarry: Math.max(0, Math.min(o.prebuildMonths, Math.floor(shelfM * 0.6)))
       };
     });
-    var resources = S.all('resources').map(function (r) { return { resource: r, cap: A.resourceCapacity(r) * (o.capacityFactor || 1) }; });
-    return { o: o, cycle: cycle, periods: periods, items: items, resources: resources, z: z };
+    var resources = S.all('resources').map(function (r) {
+      var capT = periods.map(function (per) { return A.resourceCapacity(r, per) * (o.capacityFactor || 1); });
+      return { resource: r, cap: capT[0], capT: capT };
+    });
+    return { o: o, cycle: cycle, periods: periods, items: items, resources: resources, z: z, version: ver };
   }
 
-  function hoursFor(route, qty) { return qty > 0 ? qty / route.unitsPerHour + (route.setupHours || 0) * 0.5 : 0; }
-
-  /** برنامه تولید ابتکاری با محدودیت ظرفیت */
+  /** برنامه تولید ابتکاری دو مرحله‌ای با محدودیت ظرفیت، زمان راه‌اندازی و محدودیت مواد */
   function planLocal(inp) {
-    var T = inp.periods.length, o = inp.o;
+    var T = inp.periods.length, o = inp.o, gate = o.gate;
     var capLeft = {}, capOT = {};
-    inp.resources.forEach(function (r) { capLeft[r.resource.id] = inp.periods.map(function () { return r.cap; }); capOT[r.resource.id] = inp.periods.map(function () { return r.cap * o.overtimePct; }); });
-    var alloc = []; // {pid, rid, t, qty, kind}
+    inp.resources.forEach(function (r) { capLeft[r.resource.id] = r.capT.slice(); capOT[r.resource.id] = r.capT.map(function (c) { return c * o.overtimePct; }); });
+    var alloc = [], setupDone = {};
     var frozen = Math.max(0, S.settings().frozenMonths || 0);
+    var planned = inp.items.filter(function (it) { return !it.byproduct; });
     var state = {};
-    inp.items.forEach(function (it) { state[it.product.id] = { inv: it.open, prod: new Array(T).fill(0), extra: new Array(T).fill(0), short: new Array(T).fill(0) }; });
+    planned.forEach(function (it) { state[it.product.id] = { inv: it.open, ov: {} }; });
 
     function take(it, t, qty, kind, useOT) {
-      // تخصیص qty در ماه t روی مسیرهای مجاز؛ خروجی: مقدار تخصیص‌یافته
-      var done = 0;
+      var done = 0, pid = it.product.id;
       it.routes.forEach(function (rt, ri) {
         if (done >= qty - 1e-9) return;
         if (kind === 'primary' && ri > 0) return;
         if (kind === 'alt' && ri === 0) return;
         var pool = useOT ? capOT[rt.resourceId] : capLeft[rt.resourceId];
         if (!pool) return;
-        var hrs = pool[t];
+        var key = pid + '|' + rt.resourceId + '|' + t;
+        var setup = setupDone[key] ? 0 : (rt.setupHours || 0);
+        var hrs = pool[t] - setup;
         if (hrs <= 0.01) return;
         var q = Math.min(qty - done, hrs * rt.unitsPerHour);
-        if (q <= 0) return;
-        pool[t] -= q / rt.unitsPerHour;
+        if (gate) q = Math.min(q, gate.max(pid, t, qty - done));
+        if (q <= 1e-9) return;
+        pool[t] -= setup + q / rt.unitsPerHour;
+        setupDone[key] = true;
+        if (gate) gate.use(pid, t, q);
         done += q;
-        alloc.push({ pid: it.product.id, rid: rt.resourceId, t: t, qty: q, kind: useOT ? 'overtime' : (ri === 0 ? 'primary' : 'alt') });
+        alloc.push({ pid: pid, rid: rt.resourceId, t: t, qty: q, setup: setup, kind: useOT ? 'overtime' : (ri === 0 ? 'primary' : 'alt') });
       });
       return done;
     }
+    function buy(it, t, qty) {
+      // کالای بدون مسیر تولید (بازرگانی): بدون ظرفیت، فقط محدودیت مواد
+      var q = gate ? Math.min(qty, gate.max(it.product.id, t, qty)) : qty;
+      if (q <= 1e-9) return 0;
+      if (gate) gate.use(it.product.id, t, q);
+      alloc.push({ pid: it.product.id, rid: null, t: t, qty: q, setup: 0, kind: 'purchase' });
+      return q;
+    }
 
+    // ---------- مرحله ۱: تقاضا (و بازنویسی دستی) ----------
     for (var t = 0; t < T; t++) {
-      inp.items.forEach(function (it) {
+      planned.forEach(function (it) {
         var st = state[it.product.id], pid = it.product.id;
-        var avail = st.inv + st.extra[t];
+        var avail = st.inv;
         var ov = (o.overrides[pid] || {})[inp.periods[t]];
-        var need = ov !== undefined && ov !== null ? ov : Math.max(0, it.demand[t] + it.ss[t] - avail);
-        if (ov === undefined && need > 0 && it.batch) need = Math.ceil(need / it.batch - 1e-9) * it.batch;
-        if (!it.routes.length) { st.prod[t] += need; avail += need; }
-        else if (need > 0) {
-          var got = take(it, t, need, 'primary', false);
-          if (got < need) got += take(it, t, need - got, 'alt', false);
-          // پیش‌ساخت در ماه‌های قبل (بعد از افق منجمد، در محدوده ماندگاری)
-          for (var k = 1; got < need && k <= it.maxCarry && t - k >= Math.min(frozen, t); k++) {
-            var before = alloc.length;
-            got += take(it, t - k, need - got, 'any', false);
-            for (var ai = before; ai < alloc.length; ai++) { alloc[ai].kind = 'prebuild'; alloc[ai].prebuildFor = t; }
+        var hasOv = ov !== undefined && ov !== null && ov !== '';
+        var need = hasOv ? Math.max(0, Number(ov) || 0) : Math.max(0, it.demand[t] + (o.twoPhase ? 0 : it.ss[t]) - avail);
+        if (hasOv) st.ov[t] = true;
+        if (!hasOv && need > 0 && it.batch) need = Math.ceil(need / it.batch - 1e-9) * it.batch;
+        var got = 0;
+        if (need > 0) {
+          if (!it.routes.length) got = buy(it, t, need);
+          else {
+            got = take(it, t, need, 'primary', false);
+            if (got < need) got += take(it, t, need - got, 'alt', false);
+            // پیش‌ساخت در ماه‌های قبل (بعد از افق منجمد، در محدوده ماندگاری)
+            for (var k = 1; !hasOv && got < need - 1e-9 && k <= it.maxCarry && t - k >= Math.min(frozen, t); k++) {
+              var before = alloc.length;
+              got += take(it, t - k, need - got, 'any', false);
+              for (var ai = before; ai < alloc.length; ai++) { alloc[ai].kind = 'prebuild'; alloc[ai].prebuildFor = t; }
+            }
+            if (got < need - 1e-9) got += take(it, t, need - got, 'any', true);
           }
-          if (got < need) got += take(it, t, need - got, 'any', true);
-          avail += got;
-          st.prod[t] += got;
         }
-        var end = avail - it.demand[t];
-        if (end < 0) { st.short[t] = -end; end = 0; }
-        st.inv = end;
+        st.inv = Math.max(0, avail + got - it.demand[t]);
       });
     }
-    return project(inp, alloc);
+
+    // ---------- مرحله ۲: ذخیره اطمینان با ظرفیت باقی‌مانده ----------
+    if (o.twoPhase) {
+      var prodBy = {};
+      alloc.forEach(function (a) { (prodBy[a.pid] = prodBy[a.pid] || zeros(T))[a.t] += a.qty; });
+      var invEnd = {};
+      planned.forEach(function (it) {
+        var pr = prodBy[it.product.id] || zeros(T), v = it.open, arr = [];
+        for (var t2 = 0; t2 < T; t2++) { v = Math.max(0, v + pr[t2] - it.demand[t2]); arr.push(v); }
+        invEnd[it.product.id] = arr;
+      });
+      for (var t3 = 0; t3 < T; t3++) {
+        planned.forEach(function (it) {
+          var pid = it.product.id, st = state[pid];
+          if (st.ov[t3]) return;
+          var gap = (it.ss[t3] || 0) - invEnd[pid][t3];
+          if (gap <= 0.5) return;
+          var got = 0;
+          if (!it.routes.length) got = buy(it, t3, gap);
+          else {
+            got = take(it, t3, gap, 'primary', false);
+            if (got < gap) got += take(it, t3, gap - got, 'alt', false);
+            if (got < gap - 1e-9) got += take(it, t3, gap - got, 'any', true);
+          }
+          if (got > 0) for (var u = t3; u < T; u++) invEnd[pid][u] += got;
+        });
+      }
+    }
+    // ---------- محصولات جانبی از جدول بازدهی ----------
+    var byps = inp.items.filter(function (it) { return it.byproduct; });
+    if (byps.length) {
+      var prodMap = {};
+      alloc.forEach(function (a) { (prodMap[a.pid] = prodMap[a.pid] || zeros(T))[a.t] += a.qty; });
+      var cp = IBP.pc.coproducts(inp.periods, prodMap);
+      byps.forEach(function (it) {
+        var sup = cp.supplyByProduct[it.product.id] || zeros(T);
+        sup.forEach(function (q, t4) { if (q > 0) alloc.push({ pid: it.product.id, rid: null, t: t4, qty: q, setup: 0, kind: 'coproduct' }); });
+      });
+    }
+    var plan = project(inp, alloc);
+    if (gate) plan.materialGate = gate.report();
+    return plan;
   }
 
   /** پیش‌بینی موجودی، کمبود، بار ظرفیت و شاخص‌ها از تخصیص تولید */
   function project(inp, alloc, engine) {
     var T = inp.periods.length, byP = {}, byR = {};
-    inp.items.forEach(function (it) { byP[it.product.id] = { prod: new Array(T).fill(0), prebuild: new Array(T).fill(0), overtime: new Array(T).fill(0), alt: new Array(T).fill(0) }; });
+    inp.items.forEach(function (it) { byP[it.product.id] = { prod: zeros(T), prebuild: zeros(T), overtime: zeros(T), alt: zeros(T) }; });
     inp.resources.forEach(function (r) {
-      byR[r.resource.id] = { resource: r.resource, cap: r.cap, hours: new Array(T).fill(0), overtime: new Array(T).fill(0), byProduct: {} };
+      byR[r.resource.id] = { resource: r.resource, cap: r.cap, capT: r.capT, hours: zeros(T), setup: zeros(T), overtime: zeros(T), byProduct: {} };
     });
     var routeOf = {};
-    S.all('routings').forEach(function (r) { routeOf[r.productId + '|' + r.resourceId] = r; });
+    inp.items.forEach(function (it) { it.routes.forEach(function (r) { routeOf[it.product.id + '|' + r.resourceId] = r; }); });
     alloc.forEach(function (a) {
       var bp = byP[a.pid]; if (!bp) return;
       bp.prod[a.t] += a.qty;
@@ -182,20 +246,16 @@
       if (a.kind === 'alt') bp.alt[a.t] += a.qty;
       var rr = byR[a.rid], rt = routeOf[a.pid + '|' + a.rid];
       if (rr && rt) {
-        var hrs = a.qty / rt.unitsPerHour;
+        var hrs = a.qty / rt.unitsPerHour + (a.setup || 0);
         rr.hours[a.t] += hrs;
+        rr.setup[a.t] += a.setup || 0;
         if (a.kind === 'overtime') rr.overtime[a.t] += hrs;
-        var bpr = rr.byProduct[a.pid] = rr.byProduct[a.pid] || new Array(T).fill(0);
+        var bpr = rr.byProduct[a.pid] = rr.byProduct[a.pid] || zeros(T);
         bpr[a.t] += hrs;
       }
     });
     var rows = inp.items.map(function (it) {
       var bp = byP[it.product.id], inv = it.open, invArr = [], short = [], cover = [];
-      if (!it.routes.length) {
-        // محصول بدون مسیر تولید (کالای بازرگانی): تأمین به اندازه نیاز
-        var v = it.open;
-        for (var t0 = 0; t0 < T; t0++) { var n0 = Math.max(0, it.demand[t0] + it.ss[t0] - v); bp.prod[t0] = n0; v = v + n0 - it.demand[t0]; }
-      }
       for (var t = 0; t < T; t++) {
         var end = inv + bp.prod[t] - it.demand[t];
         short.push(end < 0 ? -end : 0);
@@ -207,7 +267,7 @@
       var p = it.product, dem = A.sum(it.demand), sh = A.sum(short);
       return {
         product: p, demand: it.demand, ss: it.ss, production: bp.prod, prebuild: bp.prebuild, overtime: bp.overtime, alt: bp.alt,
-        inventory: invArr, shortage: short, cover: cover, open: it.open, rel: it.rel,
+        inventory: invArr, shortage: short, cover: cover, open: it.open, rel: it.rel, byproduct: !!it.byproduct,
         fillRate: dem > 0 ? 1 - sh / dem : 1,
         belowSS: invArr.filter(function (v, i) { return v < it.ss[i] * 0.999 - 0.5; }).length,
         excess: invArr.filter(function (v, i) { return it.demand[i + 1] !== undefined && v > (it.demand[i + 1] || 0) * (S.settings().excessMonths || 3); }).length
@@ -215,7 +275,7 @@
     });
     var res = inp.resources.map(function (r) {
       var x = byR[r.resource.id];
-      x.util = x.hours.map(function (hh) { return x.cap ? hh / x.cap : null; });
+      x.util = x.hours.map(function (hh, t) { return x.capT[t] ? hh / x.capT[t] : null; });
       x.peak = Math.max.apply(null, x.util.concat([0]));
       x.avg = A.sum(x.util, function (u) { return u || 0; }) / T;
       return x;
@@ -237,6 +297,7 @@
         shortageValue: totShortV, prebuild: A.sum(rows, function (r) { return A.sum(r.prebuild); }),
         prebuildTons: A.sum(rows, function (r) { return A.sum(r.prebuild) * (r.product.unitWeightKg || 0) / 1000; }),
         overtimeHours: A.sum(res, function (r) { return A.sum(r.overtime); }),
+        setupHours: A.sum(res, function (r) { return A.sum(r.setup); }),
         bottlenecks: A.sum(res, function (r) { return r.util.filter(function (u) { return u > 1.0001; }).length; }),
         avgUtil: res.length ? A.sum(res, function (r) { return r.avg; }) / res.length : 0,
         belowSS: rows.filter(function (r) { return r.belowSS > 0; }).length
@@ -245,127 +306,59 @@
     };
   }
 
-  /* ---------------- MRP ---------------- */
-  function mrp(plan) {
-    var T = plan.periods.length, mats = {}, cycle = plan.cycle;
-    var bom = S.all('bom');
-    var prodBy = {};
-    plan.rows.forEach(function (r) { prodBy[r.product.id] = r.production; });
-    bom.forEach(function (b) {
-      var pr = prodBy[b.productId]; if (!pr) return;
-      var m = mats[b.materialId] = mats[b.materialId] || { gross: new Array(T).fill(0), users: {} };
-      for (var t = 0; t < T; t++) {
-        var g = pr[t] * b.qtyPer * (1 + (b.scrap || 0));
-        m.gross[t] += g;
-        if (g > 0) m.users[b.productId] = (m.users[b.productId] || 0) + g;
-      }
-    });
-    var onHand = {}, onOrder = {};
-    S.all('materialInventory').forEach(function (r) { onHand[r.materialId] = (onHand[r.materialId] || 0) + (r.qty || 0); onOrder[r.materialId] = (onOrder[r.materialId] || 0) + (r.onOrder || 0); });
-    var rows = Object.keys(mats).map(function (mid) {
-      var mat = S.get('materials', mid); if (!mat) return null;
-      var g = mats[mid].gross, avg = A.sum(g) / T;
-      var lt = Math.max(0, Math.ceil(((mat.leadTimeDays || 0) - 5) / 30));
-      var ss = (mat.safetyStockDays || 0) / 30 * avg;
-      var moq = mat.moq || 0;
-      var oh = onHand[mid] || 0, sched = onOrder[mid] || 0;
-      var proj = [], receipts = new Array(T).fill(0), releases = new Array(T).fill(0), net = new Array(T).fill(0), late = [];
-      var inv = oh;
-      for (var t = 0; t < T; t++) {
-        var rec = t === Math.min(T - 1, Math.max(0, lt - 1)) ? sched : 0;
-        var avail = inv + rec - g[t];
-        if (avail < ss) {
-          var need = ss - avail;
-          net[t] = need;
-          var qty = moq > 0 ? Math.max(need, moq) : need;
-          if (moq > 0) qty = Math.ceil(qty / moq - 1e-9) * moq;
-          receipts[t] = qty;
-          var rel = t - lt;
-          if (rel < 0) { late.push(t); rel = 0; }
-          releases[rel] += qty;
-          avail += qty;
-        }
-        inv = avail;
-        proj.push(inv);
-      }
-      var sup = S.get('suppliers', mat.supplierId);
-      return {
-        material: mat, supplier: sup, gross: g, net: net, receipts: receipts, releases: releases, projected: proj, ss: ss,
-        onHand: oh, onOrder: sched, leadMonths: lt, late: late, users: mats[mid].users,
-        value: A.sum(receipts) * (mat.unitCost || 0), internal: mat.internalCompany || ''
-      };
-    }).filter(Boolean).sort(function (a, b) { return b.value - a.value; });
-    // درخواست‌های درون‌گروهی (به تفکیک شرکت تأمین‌کننده)
-    var ic = {};
-    rows.forEach(function (r) {
-      if (!r.internal) return;
-      var c = ic[r.internal] = ic[r.internal] || { company: r.internal, items: [], tons: new Array(T).fill(0), value: 0 };
-      c.items.push(r);
-      r.receipts.forEach(function (q, t) { c.tons[t] += (r.material.uom === 'کیلوگرم' ? q / 1000 : r.material.uom === 'تن' ? q : 0); });
-      c.value += r.value;
-    });
-    return {
-      cycle: cycle, periods: plan.periods, rows: rows, ic: ic,
-      purchaseValue: plan.periods.map(function (_, t) { return A.sum(rows, function (r) { return r.receipts[t] * (r.material.unitCost || 0); }); }),
-      lateCount: rows.filter(function (r) { return r.late.length; }).length
-    };
-  }
+  /* ---------------- MRP (همان MRP چرخه) ---------------- */
+  function mrp(plan) { return IBP.flow.mrpFor(plan); }
 
-  /* ---------------- اجرای کامل و نگهداری نتیجه ---------------- */
-  function compute(opts) {
-    var key = JSON.stringify(opts || {}) + '|' + JSON.stringify(S.meta('mpsOverrides') || {});
-    if (cache.v === S.version && cache.key === key && cache.plan) return cache;
-    var inp = inputs(opts);
-    var engineRun = S.meta('supplyRun');
-    var plan = planLocal(inp);
-    cache = { v: S.version, key: key, plan: plan, mrp: mrp(plan), inputs: inp, engineRun: engineRun };
-    return cache;
+  /* ---------------- برنامه جاری = برنامه چرخه IBP (یک منبع) ---------------- */
+  function current() {
+    var r = IBP.flow.compute();
+    return { plan: r.capacity.plan, mrp: r.mrp, inputs: r.capacity.inputs, flow: r };
   }
+  function compute() { return current(); }
 
   /** بسته ارسالی به موتور پایتون برای بهینه‌سازی خطی */
   function enginePayload(inp) {
+    var planned = inp.items.filter(function (it) { return !it.byproduct; });
     return {
       periods: inp.periods, overtimePct: inp.o.overtimePct, frozen: S.settings().frozenMonths || 0,
-      products: inp.items.map(function (it) {
+      products: planned.map(function (it) {
         return {
           id: it.product.id, demand: it.demand, ss: it.ss, open: it.open, maxCarry: it.maxCarry,
           unitCost: it.product.unitCost || 0, unitPrice: it.product.unitPrice || 0, priority: it.product.abc || 'C',
-          routes: it.routes.map(function (r, i) { return { resourceId: r.resourceId, unitsPerHour: r.unitsPerHour, alt: i > 0 }; })
+          routes: it.routes.map(function (r, i) { return { resourceId: r.resourceId, unitsPerHour: r.unitsPerHour, setupHours: r.setupHours || 0, alt: i > 0 }; })
         };
       }),
-      resources: inp.resources.map(function (r) { return { id: r.resource.id, capacity: r.cap, costPerHour: r.resource.costPerHour || 0 }; })
+      resources: inp.resources.map(function (r) { return { id: r.resource.id, capacity: r.cap, capacityByMonth: r.capT, costPerHour: r.resource.costPerHour || 0 }; })
     };
   }
+  /** اثر انگشت ورودی‌های بهینه‌سازی (اگر داده تغییر کند، نتیجه ذخیره‌شده کنار گذاشته می‌شود) */
+  function fingerprintOf(inp) { return IBP.pc.fingerprint(enginePayload(inp)); }
 
-  /** بهینه‌سازی با موتور پایتون (LP)؛ در صورت عدم دسترسی، روش ابتکاری */
-  function optimize(opts) {
-    var inp = inputs(opts);
-    if (!IBP.engine.online()) return Promise.resolve({ plan: planLocal(inp), engine: 'local' });
-    return IBP.engine.call('/supply/optimize', enginePayload(inp), { timeout: 120000 }).then(function (r) {
-      var alloc = r.allocations.map(function (a) { return { pid: a.productId, rid: a.resourceId, t: a.t, qty: a.qty, kind: a.kind }; });
-      var plan = project(inp, alloc, 'python');
-      plan.solver = { status: r.status, objective: r.objective, seconds: r.seconds };
-      S.setMeta('supplyRun', { cycle: inp.cycle, at: new Date().toISOString(), engine: 'python', status: r.status, objective: r.objective, alloc: r.allocations });
-      cache = { v: S.version, key: '__lp', plan: plan, mrp: mrp(plan), inputs: inp };
-      return { plan: plan, engine: 'python' };
-    }, function () { return { plan: planLocal(inp), engine: 'local' }; });
-  }
-
-  /** اگر بهینه‌سازی پایتون برای همین چرخه ذخیره شده باشد، همان را بازسازی می‌کند */
-  function current(opts) {
+  /** نتیجه ذخیره‌شده پایتون اگر با ورودی‌های فعلی همخوان باشد */
+  function savedRun(inp) {
     var run = S.meta('supplyRun');
-    if (run && run.engine === 'python' && run.cycle === A.ctx().cycle && run.alloc && (!opts || !opts.local)) {
-      if (cache.key === '__lp:' + S.version && cache.plan) return cache;
-      var inp = inputs(opts);
-      var alloc = run.alloc.map(function (a) { return { pid: a.productId, rid: a.resourceId, t: a.t, qty: a.qty, kind: a.kind }; });
-      var plan = project(inp, alloc, 'python');
-      plan.solver = { status: run.status, objective: run.objective, at: run.at };
-      cache = { v: S.version, key: '__lp:' + S.version, plan: plan, mrp: mrp(plan), inputs: inp };
-      return cache;
-    }
-    return compute(opts);
+    if (!run || run.engine !== 'python' || run.cycle !== inp.cycle || !run.alloc || run.status !== 'optimal') return null;
+    if (!run.fingerprint || run.fingerprint !== fingerprintOf(inp)) return null;
+    return run;
   }
-  function clearOptimized() { S.setMeta('supplyRun', null); cache = { v: -1 }; }
+
+  /** بهینه‌سازی با موتور پایتون (LP)؛ فقط نتیجه «بهینه» ذخیره می‌شود، در غیر این صورت خطا و برنامه داخلی */
+  function optimize() {
+    var r = IBP.flow.compute(), inp = r.capacity.inputs;
+    var local = function (err) { return { plan: r.capacity.plan, engine: 'local', error: err || null }; };
+    if (!IBP.engine.online()) return Promise.resolve(local('موتور تحلیل در دسترس نیست'));
+    var payload = enginePayload(inp), fp = IBP.pc.fingerprint(payload);
+    return IBP.engine.call('/supply/optimize', payload, { timeout: 120000 }).then(function (res) {
+      if (!res || res.status !== 'optimal' || !Array.isArray(res.allocations)) {
+        var msg = 'موتور بهینه‌سازی به جواب بهینه نرسید (' + ((res && (res.message || res.status)) || 'بدون پاسخ') + ')؛ برنامه داخلی استفاده شد';
+        return local(msg);
+      }
+      S.setMeta('supplyRun', { cycle: inp.cycle, at: new Date().toISOString(), engine: 'python', status: res.status, objective: res.objective, alloc: res.allocations, fingerprint: fp });
+      IBP.flow.invalidate();
+      return { plan: IBP.flow.compute().capacity.plan, engine: 'python' };
+    }, function (e) { return local('خطا در ارتباط با موتور: ' + (e && e.message || e)); });
+  }
+  function clearOptimized() { S.setMeta('supplyRun', null); if (IBP.flow) IBP.flow.invalidate(); }
 
   /** محاسبه مستقل (بدون کش) برای سناریوها */
   function scenario(opts) {
@@ -373,5 +366,5 @@
     return { plan: plan, mrp: mrp(plan) };
   }
 
-  IBP.supply = { scenario: scenario, zOf: zOf, options: options, inputs: inputs, planLocal: planLocal, project: project, mrp: mrp, compute: compute, current: current, optimize: optimize, enginePayload: enginePayload, clearOptimized: clearOptimized };
+  IBP.supply = { scenario: scenario, zOf: zOf, options: options, inputs: inputs, planLocal: planLocal, project: project, mrp: mrp, compute: compute, current: current, optimize: optimize, enginePayload: enginePayload, fingerprintOf: fingerprintOf, savedRun: savedRun, clearOptimized: clearOptimized };
 })(window.IBP = window.IBP || {});

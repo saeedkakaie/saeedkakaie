@@ -32,7 +32,8 @@
         { key: 'name', label: 'نام انبار', type: 'text', required: true },
         { key: 'plantId', label: 'کارخانه', type: 'ref', ref: 'plants', required: true },
         { key: 'type', label: 'نوع', type: 'select', options: ['محصول نهایی', 'مواد اولیه', 'بسته‌بندی', 'توزیع'], required: true },
-        { key: 'capacity', label: 'ظرفیت (پالت)', type: 'number', min: 0 }
+        { key: 'capacity', label: 'ظرفیت (پالت)', type: 'number', min: 0 },
+        { key: 'capacityTons', label: 'ظرفیت (تن)', type: 'number', min: 0, hint: 'برای سیلو و انبار فله؛ برنامه خرید و تولید از این سقف بیشتر انبار نمی‌کند' }
       ]
     },
     resources: {
@@ -45,7 +46,8 @@
         { key: 'shifts', label: 'تعداد شیفت', type: 'number', min: 1, max: 3, default: 2 },
         { key: 'hoursPerShift', label: 'ساعت هر شیفت', type: 'number', min: 1, max: 12, default: 8 },
         { key: 'efficiency', label: 'راندمان (OEE)', type: 'percent', min: 0, max: 1, default: 0.85 },
-        { key: 'costPerHour', label: 'هزینه هر ساعت', type: 'money', min: 0 }
+        { key: 'costPerHour', label: 'هزینه هر ساعت', type: 'money', min: 0 },
+        { key: 'inputTonsPerHour', label: 'ظرفیت ورودی (تن ماده در ساعت)', type: 'number', min: 0, digits: 2, hint: 'برای آسیاب و پرس: ظرفیت بر حسب تن ماده ورودی؛ نرخ تولید هر محصول از جدول بازدهی محاسبه می‌شود' }
       ]
     },
 
@@ -79,6 +81,9 @@
         { key: 'launchDate', label: 'تاریخ معرفی', type: 'date' },
         { key: 'phaseOutDate', label: 'تاریخ توقف برنامه‌ریزی‌شده', type: 'date', hint: 'برای محصولاتی که از سبد خارج می‌شوند' },
         { key: 'successorId', label: 'محصول جایگزین', type: 'ref', ref: 'products', hint: 'تقاضای محصول در حال حذف به این محصول منتقل می‌شود' },
+        { key: 'likeProductId', label: 'محصول مشابه (برای محصول جدید)', type: 'ref', ref: 'products', hint: 'پیش‌بینی محصول جدید بدون سابقه از فروش این محصول ساخته می‌شود' },
+        { key: 'likeRatio', label: 'نسبت به محصول مشابه', type: 'percent', min: 0, max: 5, default: 1 },
+        { key: 'rampMonths', label: 'ماه‌های رسیدن به فروش کامل', type: 'number', min: 0, max: 24, default: 3 },
         { key: 'intercompany', label: 'فروش درون‌گروهی', type: 'bool', default: false, hint: 'محصولی که به شرکت‌های دیگر هلدینگ فروخته می‌شود' },
         { key: 'active', label: 'فعال', type: 'bool', default: true }
       ]
@@ -123,7 +128,9 @@
         { key: 'internalProductCode', label: 'کد کالا در شرکت تأمین‌کننده', type: 'text' },
         { key: 'leadTimeDays', label: 'زمان تأمین (روز)', type: 'number', min: 0, default: 14 },
         { key: 'leadTimeStdDays', label: 'انحراف معیار زمان تأمین (روز)', type: 'number', min: 0, default: 0, hint: 'نوسان زمان تحویل؛ در ذخیره اطمینان لحاظ می‌شود' },
-        { key: 'moq', label: 'حداقل سفارش (MOQ)', type: 'number', min: 0 },
+        { key: 'moq', label: 'حداقل سفارش (MOQ)', type: 'number', min: 0, hint: 'کمترین مقدار هر سفارش؛ سفارش کمتر از این مقدار به MOQ افزایش می‌یابد' },
+        { key: 'orderMultiple', label: 'مضرب سفارش', type: 'number', min: 0, hint: 'مقدار سفارش به مضرب این عدد گرد می‌شود (مثلاً ظرفیت کامیون یا پالت)؛ خالی = بدون گرد کردن' },
+        { key: 'reviewDays', label: 'دوره بازبینی سفارش (روز)', type: 'number', min: 0, hint: 'هر چند روز یک بار سفارش این ماده بررسی می‌شود؛ خالی = از تنظیمات' },
         { key: 'safetyStockDays', label: 'ذخیره اطمینان (روز)', type: 'number', min: 0, default: 20, hint: 'فقط اگر روش ذخیره اطمینان «روز ثابت» باشد' },
         { key: 'isKey', label: 'ماده کلیدی (مبنای برنامه)', type: 'bool', default: false, hint: 'مثل ذرت، گندم، جوانه یا روغن خام؛ برنامه شرکت‌های ماده‌محور از موجودی این مواد شروع می‌شود' },
         { key: 'madeFromId', label: 'تولید داخلی از ماده', type: 'ref', ref: 'materials', hint: 'برای مواد نیمه‌ساخته؛ مثلاً آرد که از گندم در همین شرکت تولید می‌شود' },
@@ -182,8 +189,10 @@
         { key: 'period', label: 'دوره', type: 'period', required: true, width: 110 },
         { key: 'productId', label: 'محصول', type: 'ref', ref: 'products', required: true },
         { key: 'customerId', label: 'مشتری', type: 'ref', ref: 'customers', hint: 'اختیاری؛ اگر فروش به تفکیک مشتری ندارید خالی بگذارید' },
-        { key: 'qty', label: 'مقدار', type: 'number', min: 0, required: true },
-        { key: 'revenue', label: 'مبلغ فروش', type: 'money', min: 0, required: true }
+        { key: 'qty', label: 'مقدار', type: 'number', required: true, hint: 'برگشت از فروش با عدد منفی' },
+        { key: 'revenue', label: 'مبلغ فروش', type: 'money', required: true },
+        { key: 'stockout', label: 'کمبود موجودی در این ماه', type: 'bool', default: false, hint: 'اگر فروش به‌دلیل نبود کالا کم بوده؛ در پیش‌بینی از فروش اصلاح‌شده استفاده می‌شود' },
+        { key: 'adjustedQty', label: 'فروش اصلاح‌شده (تقاضای واقعی)', type: 'number', min: 0, hint: 'برای ماه‌های کمبود یا فروش استثنایی؛ خالی = همان مقدار فروش' }
       ]
     },
     forecasts: {
@@ -196,6 +205,7 @@
         { key: 'period', label: 'دوره', type: 'period', required: true },
         { key: 'productId', label: 'محصول', type: 'ref', ref: 'products', required: true },
         { key: 'qty', label: 'مقدار', type: 'number', min: 0, required: true },
+        { key: 'revenue', label: 'مبلغ', type: 'money', min: 0 },
         { key: 'lo', label: 'حد پایین (۸۰٪)', type: 'number', min: 0 },
         { key: 'hi', label: 'حد بالا (۸۰٪)', type: 'number', min: 0 },
         { key: 'method', label: 'روش', type: 'text' }
@@ -345,11 +355,12 @@
   };
   ENTITIES.materialPurchases = {
     label: 'برنامه خرید و ورود مواد', single: 'ردیف برنامه خرید', group: 'supply', icon: 'truck', heavy: true,
-    naturalKey: ['materialId', 'period'],
-    display: function (r, S) { return S.name('materials', r.materialId) + ' / ' + IBP.jalali.label(r.period); },
+    naturalKey: ['materialId', 'period', 'poNumber'],
+    display: function (r, S) { return S.name('materials', r.materialId) + ' / ' + IBP.jalali.label(r.period) + (r.poNumber ? ' / ' + r.poNumber : ''); },
     fields: [
       { key: 'materialId', label: 'ماده', type: 'ref', ref: 'materials', required: true },
       { key: 'period', label: 'ماه ورود به انبار', type: 'period', required: true },
+      { key: 'poNumber', label: 'شماره سفارش خرید', type: 'text', hint: 'برای سفارش‌های باز؛ سفارش در راه فقط از این ردیف‌ها خوانده می‌شود' },
       { key: 'qty', label: 'مقدار', type: 'number', min: 0, required: true },
       { key: 'unitPrice', label: 'قیمت خرید واحد', type: 'money', min: 0, hint: 'خالی = قیمت ماده در داده پایه' },
       { key: 'status', label: 'وضعیت', type: 'select', options: ['برنامه‌ای', 'سفارش‌شده', 'قطعی'], default: 'برنامه‌ای' }
@@ -384,6 +395,44 @@
       { key: 'graceMonths', label: 'دوره تنفس (ماه)', type: 'number', min: 0, default: 0, hint: 'در دوره تنفس فقط سود پرداخت می‌شود' },
       { key: 'method', label: 'روش بازپرداخت', type: 'select', options: ['اقساط مساوی', 'اصل مساوی', 'یکجا در سررسید'], default: 'اقساط مساوی' },
       { key: 'note', label: 'توضیح', type: 'textarea' }
+    ]
+  };
+
+  ENTITIES.processYields = {
+    label: 'جدول بازدهی فرایند (هم‌محصولی)', single: 'ردیف بازدهی', group: 'supply', icon: 'flask',
+    naturalKey: ['process', 'recipe', 'kind', 'outputFamilyId', 'outputProductId', 'validFrom'],
+    display: function (r, S) { return r.process + ' / ' + (r.outputProductId ? S.name('products', r.outputProductId) : r.outputFamilyId ? S.name('families', r.outputFamilyId) : r.kind); },
+    fields: [
+      { key: 'process', label: 'فرایند', type: 'text', required: true, hint: 'مثلاً آسیاب گندم نان' },
+      { key: 'recipe', label: 'دستور / گرید', type: 'text', hint: 'اختیاری؛ برای چند بازدهی مختلف در یک فرایند' },
+      { key: 'inputMaterialId', label: 'ماده ورودی', type: 'ref', ref: 'materials', required: true },
+      { key: 'kind', label: 'نوع خروجی', type: 'select', options: ['اصلی', 'جانبی', 'افت'], required: true, default: 'اصلی' },
+      { key: 'outputFamilyId', label: 'خانواده خروجی اصلی', type: 'ref', ref: 'families', hint: 'همه کالاهای این خانواده خروجی اصلی این فرایندند' },
+      { key: 'outputProductId', label: 'کالای خروجی', type: 'ref', ref: 'products' },
+      { key: 'share', label: 'سهم از ورودی', type: 'percent', min: 0, max: 1, required: true, hint: 'جمع سهم خروجی اصلی، جانبی و افت هر فرایند باید ۱۰۰٪ باشد' },
+      { key: 'resourceId', label: 'آسیاب / خط فرایند', type: 'ref', ref: 'resources' },
+      { key: 'validFrom', label: 'معتبر از ماه', type: 'period' },
+      { key: 'validTo', label: 'معتبر تا ماه', type: 'period' }
+    ]
+  };
+  ENTITIES.calendar = {
+    label: 'تقویم کاری ماهانه', single: 'روز کاری ماه', group: 'org', icon: 'calendar',
+    naturalKey: ['plantId', 'period'],
+    display: function (r, S) { return S.name('plants', r.plantId) + ' / ' + IBP.jalali.label(r.period); },
+    fields: [
+      { key: 'plantId', label: 'کارخانه', type: 'ref', ref: 'plants', required: true },
+      { key: 'period', label: 'ماه', type: 'period', required: true },
+      { key: 'workingDays', label: 'روز کاری', type: 'number', min: 0, max: 31, required: true, hint: 'تعطیلات نوروز، تعمیرات سالانه و …' }
+    ]
+  };
+  ENTITIES.openingBalances = {
+    label: 'مانده‌های ابتدای دوره', single: 'مانده ابتدای دوره', group: 'finance', icon: 'coins',
+    naturalKey: ['item'],
+    display: function (r) { return r.item; },
+    fields: [
+      { key: 'item', label: 'قلم', type: 'select', options: ['موجودی نقد', 'مطالبات از مشتریان', 'بدهی به تأمین‌کنندگان', 'حداقل نقد مجاز'], required: true },
+      { key: 'amount', label: 'مبلغ', type: 'money', min: 0, required: true },
+      { key: 'asOf', label: 'تاریخ', type: 'date' }
     ]
   };
 
