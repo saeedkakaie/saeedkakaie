@@ -107,6 +107,12 @@
       host.appendChild(h('details', { style: { marginTop: '12px' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 500 } }, 'نمایش ' + F.num(Math.min(80, errs.length)) + ' خطای نخست'),
         h('ul', { style: { fontSize: '12.5px', lineHeight: '2', color: 'var(--critical-text)' } }, errs.slice(0, 80).map(function (e) { return h('li', e); }))));
     }
+    if (P.warningsTotal) {
+      var wrn = [];
+      P.items.forEach(function (it) { it.warnings.forEach(function (e) { wrn.push(it.label + (e.row ? ' · ردیف ' + F.num(e.row) : '') + (e.field ? ' · ' + e.field : '') + ': ' + e.msg); }); });
+      host.appendChild(h('details', { open: true, style: { marginTop: '12px' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 500 } }, F.num(wrn.length) + ' هشدار (ردیف‌ها اعمال می‌شوند؛ بررسی کنید)'),
+        h('ul', { style: { fontSize: '12.5px', lineHeight: '2', color: 'var(--warning-text)' } }, wrn.slice(0, 80).map(function (e) { return h('li', e); }))));
+    }
     var seg = h('div.seg', { role: 'group', 'aria-label': 'روش اعمال' });
     [['merge', 'ادغام و به‌روزرسانی'], ['replace', 'جایگزینی کامل بخش‌ها']].forEach(function (m, idx) {
       seg.appendChild(h('button' + (pending.mode === m[0] ? '.on' : ''), { type: 'button', onclick: function () { pending.mode = m[0]; seg.querySelectorAll('button').forEach(function (b, i) { b.classList.toggle('on', i === idx); }); modeNote.textContent = NOTE[m[0]]; } }, m[1]));
@@ -124,6 +130,8 @@
             UI.toast('داده‌ها اعمال شد: ' + done.map(function (k) { return SC.entity(k).label; }).join('، '), 'success');
             pending = null;
             IBP.app.refresh();
+          }, function (e) {
+            UI.toast(e && e.message || String(e), 'error');
           });
         };
         if (pending.mode === 'replace' || P.errorsTotal) {
@@ -133,6 +141,15 @@
       P.errorsTotal ? UI.excelButton('گزارش خطا', function () { return IBP.dataio.errorReport(pending.plan); }) : null,
       h('button.btn.btn-ghost', { type: 'button', onclick: function () { pending = null; IBP.app.render(true); } }, 'انصراف')));
     host.appendChild(h('div', { style: { marginTop: '8px' } }, modeNote));
+  }
+
+  function undoButton() {
+    return h('button.btn.btn-sm', { type: 'button', html: icon('refresh', 14) + '<span>بازگردانی آخرین تغییر</span>', onclick: function () {
+      UI.confirm('داده‌ها به وضعیت پیش از آخرین ورود/پاک‌سازی بازگردانده می‌شود. ادامه می‌دهید؟', { ok: 'بازگردانی' }).then(function (ok) {
+        if (!ok) return;
+        IBP.dataio.undo().then(function (done) { UI.toast(done ? 'بازگردانی انجام شد' : 'چیزی برای بازگردانی نیست', done ? 'success' : 'warning'); IBP.app.refresh(); });
+      });
+    } });
   }
 
   /** ناحیه بارگذاری فایل Excel/CSV با پیش‌نمایش و اعتبارسنجی (در صفحه‌های دیگر هم استفاده می‌شود) */
@@ -154,7 +171,10 @@
     wrap.appendChild(previewHost);
     if (pending) drawPreview(previewHost);
     var last = S.meta('lastImport');
-    if (last && !pending) previewHost.appendChild(h('div.cell-sub', 'آخرین ورود داده: ' + J.isoToJalaliStr(last.at.slice(0, 10)) + ' · ' + last.entities.map(function (k) { return SC.entity(k) ? SC.entity(k).label : k; }).join('، ')));
+    if (last && !pending) previewHost.appendChild(h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' } },
+      h('div.cell-sub', 'آخرین ورود داده: ' + J.isoToJalaliStr(last.at.slice(0, 10)) + ' · ' + last.entities.map(function (k) { return SC.entity(k) ? SC.entity(k).label : k; }).join('، ')),
+      IBP.dataio.canUndo() ? undoButton() : null));
+    else if (!pending && IBP.dataio.canUndo()) previewHost.appendChild(undoButton());
     return wrap;
   }
 
@@ -208,10 +228,9 @@
       h('div.tpl-actions',
         UI.excelButton('الگوی خالی', function () { return IBP.dataio.downloadTemplate({ filename: 'الگوی ورود داده IBP' }); }, { small: true }),
         h('button.btn.btn-sm.btn-danger-ghost', { type: 'button', html: icon('trash', 14) + '<span>پاک کردن داده‌ها</span>', onclick: function () {
-          UI.confirm('همه داده‌ها برای همیشه حذف می‌شوند. پیش از این کار از داده‌ها خروجی بگیرید.', { danger: true, ok: 'حذف همه', title: 'حذف همه داده‌ها' }).then(function (ok) {
+          UI.confirm('همه داده‌های این شرکت حذف می‌شود (نام و تنظیمات شرکت حفظ می‌شود). پیش از حذف، فایل پشتیبان به‌طور خودکار دانلود می‌شود و تا پیش از ورود داده بعدی می‌توانید بازگردانی کنید.', { danger: true, ok: 'حذف همه', title: 'حذف همه داده‌ها' }).then(function (ok) {
             if (!ok) return;
-            S.clearAll(); S.setMeta('seeded', { at: new Date().toISOString(), cleared: true });
-            UI.toast('همه داده‌ها حذف شد', 'success'); IBP.app.refresh();
+            IBP.dataio.clearCompany().then(function () { UI.toast('داده‌ها حذف شد؛ پشتیبان دانلود شد', 'success'); IBP.app.refresh(); });
           });
         } }))));
     tplCard.body.appendChild(tg);

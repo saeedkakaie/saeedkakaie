@@ -209,6 +209,106 @@
     }
     return v;
   }
+  /* ---------------- سازگاری با فایل‌های ذخیره‌شده با openpyxl و ابزارهای دیگر ----------------
+   * برخی ابزارها مسیر روابط (rels) را مطلق می‌نویسند (Target="/xl/comments/comment1.xml") که خواننده Excel
+   * پیدا نمی‌کند. پیش از خواندن، این مسیرها داخل فایل zip به مسیر نسبی تبدیل می‌شوند (بدون تغییر محتوای دیگر). */
+  var CRC_T = null;
+  function crc32(u8) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < u8.length; i++) crc = CRC_T[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  function inflateRaw(u8) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no DecompressionStream'));
+    var ds = new DecompressionStream('deflate-raw');
+    var out = new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer();
+    return out.then(function (b) { return new Uint8Array(b); });
+  }
+  function relTarget(relsPath, target) {
+    // xl/worksheets/_rels/sheet1.xml.rels → پوشه مالک: xl/worksheets/
+    var owner = relsPath.replace(/_rels\/[^\/]*$/, '').split('/').filter(Boolean);
+    var tgt = target.replace(/^\//, '').split('/');
+    var i = 0;
+    while (i < owner.length && i < tgt.length - 1 && owner[i] === tgt[i]) i++;
+    var up = [];
+    for (var j = i; j < owner.length; j++) up.push('..');
+    return up.concat(tgt.slice(i)).join('/');
+  }
+  function fixAbsoluteRels(buf) {
+    var u8 = new Uint8Array(buf), dv = new DataView(buf);
+    var eocd = -1;
+    for (var p = u8.length - 22; p >= Math.max(0, u8.length - 65557); p--) if (dv.getUint32(p, true) === 0x06054b50) { eocd = p; break; }
+    if (eocd < 0) return Promise.resolve(buf);
+    var count = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
+    var entries = [], q = cdOff, dec = new TextDecoder();
+    for (var e = 0; e < count; e++) {
+      if (dv.getUint32(q, true) !== 0x02014b50) return Promise.resolve(buf);
+      var method = dv.getUint16(q + 10, true), csize = dv.getUint32(q + 20, true), usize = dv.getUint32(q + 24, true);
+      var nlen = dv.getUint16(q + 28, true), xlen = dv.getUint16(q + 30, true), clen = dv.getUint16(q + 32, true), lho = dv.getUint32(q + 42, true);
+      var nameBytes = u8.slice(q + 46, q + 46 + nlen);
+      var lnlen = dv.getUint16(lho + 26, true), lxlen = dv.getUint16(lho + 28, true);
+      var dataStart = lho + 30 + lnlen + lxlen;
+      entries.push({ name: dec.decode(nameBytes), nameBytes: nameBytes, method: method, crc: dv.getUint32(q + 16, true), csize: csize, usize: usize, data: u8.subarray(dataStart, dataStart + csize), flags: dv.getUint16(q + 8, true) & 0x0800 });
+      q += 46 + nlen + xlen + clen;
+    }
+    var rels = entries.filter(function (x) { return /\.rels$/.test(x.name); });
+    var read = function (x) { return x.method === 0 ? Promise.resolve(x.data) : x.method === 8 ? inflateRaw(x.data) : Promise.resolve(null); };
+    var put = function (x, text) { var nd = new TextEncoder().encode(text); x.data = nd; x.method = 0; x.csize = nd.length; x.usize = nd.length; x.crc = crc32(nd); x.changed = true; };
+    var dropped = {};   // sheet xml → شناسه‌های رابطه حذف‌شده (یادداشت‌ها)
+    var COMMENT_T = /relationships\/(comments|vmlDrawing)"/;
+    return Promise.all(rels.map(function (x) {
+      return read(x).then(function (d) {
+        if (!d) return;
+        var xml = dec.decode(d), changed = false;
+        // یادداشت سلول‌ها با نام‌گذاری غیراستاندارد (xl/comments/comment1.xml) برای ورود داده لازم نیست و حذف می‌شود
+        if (/worksheets\/_rels\//.test(x.name)) {
+          xml = xml.replace(/<Relationship\b[^>]*\/>/g, function (rel) {
+            if (!COMMENT_T.test(rel)) return rel;
+            var tg = (rel.match(/Target="([^"]*)"/) || [])[1] || '';
+            if (/^(\.\.\/comments\d+\.xml|\.\.\/drawings\/vmlDrawing\d+\.vml)$/.test(tg)) return rel;
+            var id = (rel.match(/Id="([^"]*)"/) || [])[1];
+            var sheet = x.name.replace(/_rels\/([^\/]*)\.rels$/, '$1');
+            (dropped[sheet] = dropped[sheet] || []).push(id);
+            changed = true;
+            return '';
+          });
+        }
+        if (/Target="\//.test(xml)) { xml = xml.replace(/Target="\/([^"]*)"/g, function (m, t) { return 'Target="' + relTarget(x.name, '/' + t) + '"'; }); changed = true; }
+        if (changed) put(x, xml);
+      });
+    })).then(function () {
+      return Promise.all(entries.filter(function (x) { return dropped[x.name]; }).map(function (x) {
+        return read(x).then(function (d) {
+          if (!d) return;
+          var xml = dec.decode(d);
+          dropped[x.name].forEach(function (id) { xml = xml.replace(new RegExp('<legacyDrawing\\b[^>]*r:id="' + id + '"[^>]*/>', 'g'), ''); });
+          put(x, xml);
+        });
+      }));
+    }).then(function () {
+      if (!entries.some(function (x) { return x.changed; })) return buf;
+      // بازسازی zip (ورودی‌های بدون تغییر با همان داده فشرده کپی می‌شوند)
+      var parts = [], central = [], off = 0;
+      entries.forEach(function (x) {
+        var lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, x.flags, true); lh.setUint16(8, x.method, true);
+        lh.setUint32(14, x.crc, true); lh.setUint32(18, x.csize, true); lh.setUint32(22, x.usize, true); lh.setUint16(26, x.nameBytes.length, true);
+        parts.push(new Uint8Array(lh.buffer), x.nameBytes, x.data);
+        var ch = new DataView(new ArrayBuffer(46));
+        ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, x.flags, true); ch.setUint16(10, x.method, true);
+        ch.setUint32(16, x.crc, true); ch.setUint32(20, x.csize, true); ch.setUint32(24, x.usize, true); ch.setUint16(28, x.nameBytes.length, true); ch.setUint32(42, off, true);
+        central.push(new Uint8Array(ch.buffer), x.nameBytes);
+        off += 30 + x.nameBytes.length + x.data.length;
+      });
+      var cdSize = central.reduce(function (a, b) { return a + b.length; }, 0);
+      var end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+      end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+      return new Blob(parts.concat(central, [new Uint8Array(end.buffer)])).arrayBuffer();
+    }).catch(function () { return buf; });
+  }
+
   /** خواندن فایل xlsx یا csv → { name, sheets: [{ name, rows: [[...]] }] } */
   function readFile(file) {
     var isCsv = /\.(csv|txt)$/i.test(file.name);
@@ -222,14 +322,19 @@
         }
         try { ensure(); } catch (e) { reject(e); return; }
         var wb = new window.ExcelJS.Workbook();
-        wb.xlsx.load(rd.result).then(function () {
+        fixAbsoluteRels(rd.result).then(function (data) { return wb.xlsx.load(data); }).then(function () {
           var sheets = [];
           wb.eachSheet(function (ws) {
             if (ws.state === 'hidden' || ws.state === 'veryHidden') return;
             var rows = [];
             ws.eachRow({ includeEmpty: false }, function (row, rn) {
               var arr = [];
-              for (var c = 1; c <= ws.columnCount; c++) arr.push(cellValue(row.getCell(c).value));
+              for (var c = 1; c <= ws.columnCount; c++) {
+                var cell = row.getCell(c), v = cellValue(cell.value), fmt = cell.numFmt || (cell.style && cell.style.numFmt) || '';
+                // قالب درصد Excel: مقدار ذخیره‌شده خودش کسر است (۵٪ = ۰٫۰۵)؛ برای تفسیر درست علامت می‌خورد
+                if (typeof v === 'number' && /%/.test(String(fmt))) v = { __pct: v };
+                arr.push(v);
+              }
               rows[rn - 1] = arr;
             });
             for (var i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
@@ -247,6 +352,6 @@
     available: available, newWorkbook: newWorkbook, sheetName: sheetName, save: save, stamp: stamp,
     addTableSheet: addTableSheet, addSummarySheet: addSummarySheet, exportTables: exportTables,
     styleHeaderCell: styleHeaderCell, borderAll: borderAll, colLetter: colLetter,
-    readFile: readFile, cellValue: cellValue
+    readFile: readFile, cellValue: cellValue, fixAbsoluteRels: fixAbsoluteRels
   };
 })(window.IBP = window.IBP || {});

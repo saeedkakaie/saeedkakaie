@@ -298,11 +298,14 @@
       queue(function (a) { return a.clearEntity(entity).then(function () { return recs.length ? a.put(entity, recs) : null; }); });
       if (!opts || !opts.silent) emit({ type: 'replace', entity: entity });
     },
-    clearAll: function () {
+    /** حذف همه داده‌ها؛ هویت شرکت (نام، کد، الگو، نوع برنامه‌ریزی، واحد پول، سال مالی، چرخه) حفظ می‌شود مگر keepIdentity=false */
+    clearAll: function (opts) {
       check('clearAll');
+      var old = meta.settings || {}, keep = {};
+      if (!opts || opts.keepIdentity !== false) ['companyName', 'companyCode', 'templateId', 'industry', 'businessModel', 'planMode', 'currency', 'displayScale', 'fiscalStartMonth', 'cyclePeriod'].forEach(function (k) { if (old[k] !== undefined) keep[k] = old[k]; });
       data = {}; index = {}; codeIndex = {};
       IBP.schema.keys().forEach(ensure);
-      meta = { settings: Object.assign({}, DEFAULT_SETTINGS, { cyclePeriod: IBP.jalali.currentPeriod() }) };
+      meta = { settings: Object.assign({}, DEFAULT_SETTINGS, { cyclePeriod: IBP.jalali.currentPeriod() }, keep) };
       queue(function (a) { return a.clearAll(); });
       emit({ type: 'clear' });
     },
@@ -356,11 +359,11 @@
     exportAll: function () {
       var out = { app: 'Integrated Business Planning', format: 1, exportedAt: new Date().toISOString(), meta: meta, data: {} };
       IBP.schema.keys().forEach(function (k) { out.data[k] = data[k] || []; });
-      return out;
+      return JSON.parse(JSON.stringify(out));   // نسخه مستقل (برای پشتیبان و بازگردانی)
     },
     importAll: function (obj) {
       if (!obj || !obj.data) throw new Error('فایل پشتیبان معتبر نیست');
-      S.clearAll();
+      S.clearAll({ keepIdentity: false });
       Object.keys(obj.data).forEach(function (k) {
         if (IBP.schema.entity(k)) S.replaceAll(k, obj.data[k], { silent: true });
       });

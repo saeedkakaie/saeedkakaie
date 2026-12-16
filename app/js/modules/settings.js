@@ -160,11 +160,9 @@
         h('button.btn', { type: 'button', title: 'همه شرکت‌های هلدینگ در یک فایل؛ برای انتقال به نسخه رومیزی یا رایانه دیگر', html: icon('layers', 16) + '<span>پشتیبان کامل هلدینگ</span>', onclick: function () { IBP.holdingBackup.backup(); } }),
         h('button.btn', { type: 'button', html: icon('upload', 16) + '<span>بازیابی پشتیبان هلدینگ</span>', onclick: function () { IBP.holdingBackup.restore().then(function (n) { if (n) IBP.app.refresh(); }); } }),
         h('button.btn.btn-danger-ghost', { type: 'button', html: icon('trash', 16) + '<span>حذف همه داده‌ها</span>', onclick: function () {
-          IBP.ui.confirm('همه داده‌ها برای همیشه حذف می‌شوند. پیش از این کار از داده‌ها پشتیبان بگیرید.', { danger: true, ok: 'حذف همه', title: 'حذف همه داده‌ها' }).then(function (ok) {
+          IBP.ui.confirm('همه داده‌های این شرکت حذف می‌شود (نام و تنظیمات شرکت حفظ می‌شود). پیش از حذف، فایل پشتیبان به‌طور خودکار دانلود می‌شود و از «مرکز داده» قابل بازگردانی است.', { danger: true, ok: 'حذف همه', title: 'حذف همه داده‌ها' }).then(function (ok) {
             if (!ok) return;
-            S.clearAll(); S.setMeta('seeded', { at: new Date().toISOString(), cleared: true });
-            IBP.ui.toast('همه داده‌ها حذف شد', 'success');
-            IBP.app.refresh();
+            IBP.dataio.clearCompany().then(function () { IBP.ui.toast('داده‌ها حذف شد؛ پشتیبان دانلود شد', 'success'); IBP.app.refresh(); });
           });
         } })), 'database'));
 

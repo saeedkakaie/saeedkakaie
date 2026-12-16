@@ -25,6 +25,10 @@ const jsonOut = opt('--json');
   await page.goto('file://' + path.join(appDir, 'index.html'));
   await page.waitForFunction(() => window.IBP && IBP.holding && IBP.holding.list && IBP.holding.list().length >= 6, null, { timeout: 300000 });
   await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, 'lib.js'), 'utf8') });
+  // فایل‌های نمونه (مثلاً xlsx ذخیره‌شده با openpyxl) به‌صورت base64 در اختیار آزمون‌ها
+  const fixDir = path.join(__dirname, 'fixtures'), fix = {};
+  if (fs.existsSync(fixDir)) fs.readdirSync(fixDir).forEach((f) => { fix[f] = fs.readFileSync(path.join(fixDir, f)).toString('base64'); });
+  await page.evaluate((fx) => { window.__FIX = fx; }, fix);
   for (const f of fs.readdirSync(__dirname).filter((f) => /^cases.*\.js$/.test(f)).sort()) {
     await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, f), 'utf8') });
   }

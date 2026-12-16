@@ -156,7 +156,13 @@
   }
 
   /* ======================= خواندن و اعتبارسنجی ======================= */
-  function norm(s) { return String(s || '').replace(/\*/g, '').replace(/[‌\s]+/g, ' ').trim().toLowerCase(); }
+  /** یکسان‌سازی متن فارسی: ي/ى→ی، ك→ک، ة→ه، حذف کشیده، ارقام فارسی/عربی→لاتین */
+  function faChars(s) { return String(s).replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/ـ/g, ''); }
+  function faText(s) {
+    return faChars(s)
+      .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 1776); }).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+  }
+  function norm(s) { return faText(String(s === null || s === undefined ? '' : s)).replace(/\*/g, '').replace(/[\u200c\u200d\u200e\u200f\s]+/g, ' ').trim().toLowerCase(); }
 
   function matchEntity(sheetName, hint) {
     var n = norm(sheetName);
@@ -177,15 +183,17 @@
     return J.toJalali(y, m, day);
   }
   function parseCell(f, raw) {
+    var pctFmt = raw && typeof raw === 'object' && raw.__pct !== undefined;
+    if (pctFmt) raw = raw.__pct;
     if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return { v: null };
-    var s = typeof raw === 'string' ? raw.trim() : raw;
+    var s = typeof raw === 'string' ? faChars(raw.trim()).replace(/[\u200e\u200f]/g, '') : raw;
     switch (f.type) {
       case 'number': case 'money': {
         var n = typeof s === 'number' ? s : F.parseNumber(s);
         return n === null ? { err: 'عدد نامعتبر «' + s + '»' } : { v: n };
       }
       case 'percent': {
-        if (typeof s === 'number') return { v: s > 1 ? s / 100 : s };
+        if (typeof s === 'number') return pctFmt ? { v: s } : { v: s > 1 ? s / 100 : s };
         var hasPct = /[%٪]/.test(s), p = F.parseNumber(String(s).replace('٪', '%'));
         if (p === null) return { err: 'درصد نامعتبر «' + s + '»' };
         return { v: hasPct || p > 1 ? p / 100 : p };
@@ -213,11 +221,12 @@
       case 'select': {
         var o = String(s);
         if (f.options.indexOf(o) >= 0) return { v: o };
+        if (typeof s === 'number' && pctFmt) o = String(s);
         var alt = f.options.filter(function (x) { return norm(x) === norm(o); })[0];
         return alt ? { v: alt } : { err: 'مقدار «' + o + '» مجاز نیست (مجاز: ' + f.options.join('، ') + ')' };
       }
       case 'ref': return { ref: String(typeof s === 'number' ? s : s).trim() };
-      default: return { v: String(s) };
+      default: return { v: typeof s === 'string' ? s.replace(/\s+$/, '') : String(s) };
     }
   }
 
@@ -266,7 +275,9 @@
       var def = SC.entity(k);
       var header = (sh.rows[0] || []).map(function (h) { return norm(h); });
       var map = header.map(function (h) { return def.fields.filter(function (f) { return norm(f.label) === h || norm(f.key) === h; })[0] || null; });
-      var item = { entity: k, sheet: sh.name, label: def.label, rows: 0, inserts: 0, updates: 0, errors: [], records: [], missing: [], ignored: [] };
+      var item = { entity: k, sheet: sh.name, label: def.label, rows: 0, inserts: 0, updates: 0, errors: [], warnings: [], records: [], missing: [], ignored: [], aggregated: 0, returns: 0 };
+      var aggregate = k === 'salesActuals';   // خروجی SAP: ردیف‌های هم‌کلید (فروش و برگشتی) جمع می‌شوند
+      var recByKey = new Map();
       header.forEach(function (h, i) { if (h && !map[i]) item.ignored.push(sh.rows[0][i]); });
       item.missing = def.fields.filter(function (f) { return f.required && map.indexOf(f) < 0; }).map(function (f) { return f.label; });
       items.push(item);
@@ -291,10 +302,11 @@
         var row = sh.rows[i] || [];
         if (!row.some(function (c) { return c !== null && c !== undefined && String(c).trim() !== ''; })) continue;
         item.rows++;
-        var rec = {}, rowErrs = [];
+        var rec = {}, rowErrs = [], blank = {};
         map.forEach(function (f, ci) {
           if (!f) return;
           var p = parseCell(f, row[ci]);
+          if (!p.err && p.ref === undefined && p.v === null) { blank[f.key] = true; return; }
           if (p.err) { rowErrs.push({ field: f.label, msg: p.err }); return; }
           if (p.ref !== undefined) {
             var id = refIndex(f.ref).get(norm(p.ref));
@@ -302,10 +314,14 @@
             rec[f.key] = id;
           } else rec[f.key] = p.v;
         });
+        // رکورد موجود (با کلید طبیعی یا کد): خانه خالی مقدار قبلی را نگه می‌دارد؛ رکورد جدید: مقدار پیش‌فرض
+        var kk0 = keyOf(def, rec), prevId = (kk0 && existingByKey.get(kk0)) || (rec.code && S.byCode(k, rec.code) ? S.byCode(k, rec.code).id : null);
+        var prev = prevId ? S.get(k, prevId) : null;
         def.fields.forEach(function (f) {
           if (rec[f.key] === undefined || rec[f.key] === null) {
+            if (prev && prev[f.key] !== undefined && prev[f.key] !== null && prev[f.key] !== '') { rec[f.key] = prev[f.key]; return; }
             if (f.required && !rowErrs.some(function (e) { return e.field === f.label; })) rowErrs.push({ field: f.label, msg: 'الزامی است' });
-            else if (f.default !== undefined && rec[f.key] === undefined) rec[f.key] = f.default;
+            else if (f.default !== undefined) rec[f.key] = f.default;
           }
           if (typeof rec[f.key] === 'number') {
             if (f.min !== undefined && rec[f.key] < f.min) rowErrs.push({ field: f.label, msg: 'کمتر از حداقل مجاز' });
@@ -313,29 +329,56 @@
           }
         });
         if (rowErrs.length) { rowErrs.forEach(function (e) { item.errors.push({ row: i + 1, field: e.field, msg: e.msg }); }); continue; }
+        // هشدار درصد بزرگ: «۱۰» در نظر درصدی یعنی ۱۰۰۰٪
+        if (k === 'demandInputs' && rec.method === 'درصد تغییر' && Math.abs(rec.value) > 1) item.warnings.push({ row: i + 1, field: 'مقدار', msg: 'مقدار ' + F.num(rec.value) + ' یعنی ' + F.num(rec.value * 100) + '٪ تغییر؛ اگر منظور ' + F.num(rec.value) + '٪ است، ' + F.num(rec.value / 100, 3) + ' بنویسید' });
+        def.fields.forEach(function (f) { if (f.type === 'percent' && typeof rec[f.key] === 'number' && Math.abs(rec[f.key]) > 1) item.warnings.push({ row: i + 1, field: f.label, msg: 'بیش از ۱۰۰٪ (' + F.pct(rec[f.key], 0) + ')؛ بررسی کنید' }); });
         var kk = keyOf(def, rec);
+        if (aggregate && kk && recByKey.has(kk)) {
+          var agg = recByKey.get(kk);
+          agg.qty = (agg.qty || 0) + (rec.qty || 0); agg.revenue = (agg.revenue || 0) + (rec.revenue || 0);
+          if (rec.stockout) agg.stockout = true;
+          item.aggregated++;
+          if ((rec.qty || 0) < 0) item.returns++;
+          continue;
+        }
+        if (aggregate && (rec.qty || 0) < 0) item.returns++;
         if (kk && seenKeys.has(kk)) { item.errors.push({ row: i + 1, field: '', msg: 'ردیف تکراری (با ردیف ' + F.num(seenKeys.get(kk)) + ')' }); continue; }
         if (kk) seenKeys.set(kk, i + 1);
+        if (aggregate && kk) recByKey.set(kk, rec);
         var exId = kk ? existingByKey.get(kk) : null;
         rec.id = exId || pendingIds[i] || S.uid();
         if (exId || (rec.code && S.byCode(k, rec.code))) item.updates++; else item.inserts++;
         item.records.push(rec);
       }
     });
-    var errorsTotal = 0, rowsTotal = 0;
-    items.forEach(function (it) { errorsTotal += it.errors.length; rowsTotal += it.rows; });
-    return { items: items, errorsTotal: errorsTotal, rowsTotal: rowsTotal, unknownSheets: unknown };
+    var errorsTotal = 0, rowsTotal = 0, warningsTotal = 0;
+    items.forEach(function (it) {
+      if (it.aggregated) it.warnings.unshift({ row: 0, field: '', msg: F.num(it.aggregated) + ' ردیف هم‌کلید (محصول، مشتری، ماه) جمع شد' + (it.returns ? '؛ ' + F.num(it.returns) + ' ردیف برگشتی (مقدار منفی) کسر شد' : '') });
+      errorsTotal += it.errors.length; rowsTotal += it.rows; warningsTotal += it.warnings.length;
+    });
+    return { items: items, errorsTotal: errorsTotal, warningsTotal: warningsTotal, rowsTotal: rowsTotal, unknownSheets: unknown };
   }
 
   /** اعمال برنامه ورود. mode: 'merge' (ادغام و به‌روزرسانی) یا 'replace' (جایگزینی کامل بخش‌های موجود در فایل) */
+  var undoState = null;
   function apply(p, mode) {
     var done = [];
-    p.items.forEach(function (it) {
-      if (!it.records.length && mode !== 'replace') return;
-      if (mode === 'replace') S.replaceAll(it.entity, it.records.map(function (r) { return Object.assign({}, r); }), { silent: true });
-      else S.bulkUpsert(it.entity, it.records, { silent: true });
-      done.push(it.entity);
-    });
+    // پشتیبان بخش‌هایی که تغییر می‌کنند (برای برگشت خودکار در خطا و «واگرد» کاربر)
+    var touched = p.items.map(function (it) { return it.entity; }).concat(['products']);
+    var backup = { at: new Date().toISOString(), mode: mode, data: {}, lastImport: S.meta('lastImport') || null };
+    touched.forEach(function (e) { if (!backup.data[e]) backup.data[e] = JSON.parse(JSON.stringify(S.all(e))); });
+    try {
+      p.items.forEach(function (it) {
+        if (!it.records.length && mode !== 'replace') return;
+        if (mode === 'replace') S.replaceAll(it.entity, it.records.map(function (r) { return Object.assign({}, r); }), { silent: true });
+        else S.bulkUpsert(it.entity, it.records.map(function (r) { return Object.assign({}, r); }), { silent: true });
+        done.push(it.entity);
+      });
+    } catch (e) {
+      restore(backup);
+      return Promise.reject(new Error('ورود داده انجام نشد و داده‌ها به حالت قبل برگشت: ' + (e && e.message || e)));
+    }
+    undoState = backup;
     if (done.indexOf('salesActuals') >= 0 || done.indexOf('products') >= 0) {
       var cyc = S.settings().cyclePeriod;
       var periods = J.range(J.addMonths(cyc, -12), 12);
@@ -343,8 +386,34 @@
       S.bulkUpsert('products', S.all('products'), { silent: true });
     }
     S.touch();
-    S.setMeta('lastImport', { at: new Date().toISOString(), entities: done, mode: mode });
-    return S.flush().then(function () { return done; });
+    S.setMeta('lastImport', { at: new Date().toISOString(), entities: done, mode: mode, undoable: true });
+    return S.flush().then(function () { return done; }, function (e) {
+      restore(backup);
+      return S.flush().then(function () { throw new Error('ذخیره ورود داده ناموفق بود و داده‌ها به حالت قبل برگشت: ' + (e && e.message || e)); });
+    });
+  }
+  function restore(b) {
+    Object.keys(b.data).forEach(function (e) { S.replaceAll(e, b.data[e], { silent: true }); });
+    S.setMeta('lastImport', b.lastImport);
+    S.touch();
+  }
+  /** واگرد آخرین ورود داده (در همین نشست) */
+  function canUndo() { return !!undoState; }
+  function undo() {
+    if (!undoState) return Promise.resolve(false);
+    var b = undoState; undoState = null;
+    if (b.full) return S.importAll(b.full).then(function () { return true; });
+    restore(b);
+    return S.flush().then(function () { return true; });
+  }
+  /** پاک کردن داده‌های شرکت: ابتدا فایل پشتیبان دانلود می‌شود؛ هویت شرکت حفظ می‌شود؛ تا پایان نشست قابل واگرد است */
+  function clearCompany() {
+    var b = S.exportAll(), t = J.today();
+    try { IBP.ui.download('IBP-پشتیبان-پیش-از-حذف-' + t.jy + '-' + String(t.jm).padStart(2, '0') + '-' + String(t.jd).padStart(2, '0') + '.json', JSON.stringify(b), 'application/json'); } catch (e) { /* محیط بدون دانلود */ }
+    S.clearAll();
+    S.setMeta('seeded', { at: new Date().toISOString(), cleared: true });
+    undoState = { at: new Date().toISOString(), mode: 'clear', full: b };
+    return S.flush().then(function () { return b; });
   }
 
   function errorReport(p, filename) {
@@ -370,6 +439,7 @@
 
   IBP.dataio = {
     buildTemplate: buildTemplate, downloadTemplate: downloadTemplate, exportEntities: exportEntities,
+    canUndo: canUndo, undo: undo, clearCompany: clearCompany, norm: norm, faText: faText,
     plan: plan, apply: apply, errorReport: errorReport, parseCell: parseCell, matchEntity: matchEntity, outValue: outValue
   };
 })(window.IBP = window.IBP || {});
