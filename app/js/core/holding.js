@@ -38,7 +38,8 @@
   function persist() {
     if (srv()) {
       // در حالت سرور فقط خلاصه‌های تازه شرکت‌ها فرستاده می‌شود (فهرست شرکت‌ها در خود سرور است)
-      return Promise.all(state.companies.filter(function (c) { return c.summary && c._sent !== c.summary; }).map(function (c) {
+      // خلاصه فقط توسط کاربری که اجازه ویرایش بازنگری آن شرکت را دارد فرستاده می‌شود (سرور هم همین را بررسی می‌کند)
+      return Promise.all(state.companies.filter(function (c) { return c.summary && c._sent !== c.summary && IBP.server.canEdit('review', c.code); }).map(function (c) {
         var sm = c.summary;
         return IBP.server.api('PUT', coPath(c.code, '/summary'), sm).then(function () { c._sent = sm; }, function () { /* بدون دسترسی */ });
       }));
@@ -249,6 +250,10 @@
         if (!c.model) c.model = st.businessModel || 'B2C';
         if (st.companyName !== c.name || st.companyCode !== c.code || st.businessModel !== c.model) IBP.store.saveSettings({ companyName: c.name, companyCode: c.code, businessModel: c.model });
         try { sessionStorage.setItem('ibp-company', c.id); localStorage.setItem('ibp-last-company', c.id); } catch (e) { /* اختیاری */ }
+        // مهاجرت یک‌باره داده قدیمی: «سفارش در راه» موجودی مواد → ردیف سفارش در برنامه ورود (بدون حذف داده)
+        if (IBP.pc && IBP.pc.migrate && IBP.store.canWrite('entity', 'materialPurchases') && IBP.store.canWrite('entity', 'materialInventory')) {
+          try { var moved = IBP.pc.migrate(); if (moved && IBP.ui) IBP.ui.toast(moved + ' سفارش در راه به برنامه ورود مواد منتقل شد', 'info'); } catch (e) { console.warn('migrate', e); }
+        }
         return c;
       });
     },

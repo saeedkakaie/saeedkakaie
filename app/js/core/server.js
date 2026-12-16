@@ -12,7 +12,7 @@
   'use strict';
 
   var KEY_URL = 'ibp-server-url', KEY_TOKEN = 'ibp-server-token';
-  var LOCAL_META = { agentChat: 1, agentMode: 1 };
+  var LOCAL_META = { agentChat: 1, agentMode: 1, agentConsent: 1 };
   var st = { active: false, base: '', token: null, user: null, info: null, error: null, clientId: Math.random().toString(36).slice(2) + Date.now().toString(36), timer: null };
 
   function ls(k, v) {
@@ -125,7 +125,8 @@
     },
     areaOf: function (kind, name) {
       var i = st.info || {};
-      if (kind === 'entity') return (i.entityAreas || {})[name] || 'masterdata';
+      // ناشناخته = بدون مجوز (همان رفتار سرور)، تا تغییر در صفحه با رد سرور ناهمخوان نشود
+      if (kind === 'entity') return (i.entityAreas || {})[name] || '__none__';
       return (i.metaAreas || {})[name] || 'settings';
     },
     readOnly: function () { var u = st.user; return st.active && u && u.role === 'viewer'; },

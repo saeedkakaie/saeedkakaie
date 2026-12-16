@@ -1038,6 +1038,7 @@
    */
   function claude(history, question, opts) {
     opts = opts || {};
+    if (!claudeAllowed()) return Promise.reject(new Error('استفاده از Claude برای این شرکت/کاربر تأیید نشده است'));
     var views = [], steps = [], usage = { input_tokens: 0, output_tokens: 0 }, fallback = false, start = history.length;
     history.push({ role: 'user', content: question });
     var turn = function (i) {
@@ -1079,6 +1080,8 @@
       return { mode: 'claude', text: text || '—', views: views, steps: steps, usage: usage, fallback: fallback, refused: end.stop === 'refusal', model: end.model };
     }, function (e) { history.length = start; throw e; });
   }
+  /** مجوز شرکت (پیش‌فرض خاموش) و تأیید کاربر برای ارسال داده به Claude */
+  function claudeAllowed() { return !!(IBP.store.settings().aiAllowed && IBP.store.meta('agentConsent')); }
   function claudeAvailable() {
     var st = IBP.engine && IBP.engine.state();
     return !!(st && st.status === 'online' && st.info && st.info.agent && st.info.agent.claude);
@@ -1095,6 +1098,6 @@
   IBP.agent = {
     TOOLS: TOOLS, TOOL_LABEL: TOOL_LABEL, execute: execute, understand: understand, planFor: planFor, local: local, insights: insightList,
     suggest: function (q) { var P = understand(q); return followups(P, planFor(P)); },
-    claude: claude, claudeAvailable: claudeAvailable, claudeStatus: claudeStatus, norm: norm, findEntities: findEntities, compact: compact
+    claude: claude, claudeAllowed: claudeAllowed, claudeAvailable: claudeAvailable, claudeStatus: claudeStatus, norm: norm, findEntities: findEntities, compact: compact
   };
 })(window.IBP = window.IBP || {});

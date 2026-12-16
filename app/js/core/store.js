@@ -172,8 +172,25 @@
     pending = pending.then(function () { return fn(a); }).catch(function (e) {
       console.error(e);
       if (IBP.ui) IBP.ui.toast('خطا در ذخیره داده: ' + (e && e.message ? e.message : e), 'error');
+      // سرور تغییر را رد کرد (مجوز یا اعتبارسنجی): صفحه به داده واقعی سرور برمی‌گردد تا تغییر ذخیره‌نشده «ذخیره‌شده» به نظر نرسد
+      if (a && a.kind === 'server' && e && e.status >= 400 && e.status < 500 && e.status !== 401) revertFromServer(a);
     });
     return pending;
+  }
+  var reverting = null;
+  function revertFromServer(a) {
+    if (reverting || adapter !== a) return;
+    reverting = a.loadAll().then(function (loaded) {
+      if (adapter !== a) return;
+      data = {}; index = {}; codeIndex = {};
+      IBP.schema.keys().forEach(ensure);
+      Object.keys(loaded.records || {}).forEach(function (k) { data[k] = loaded.records[k]; rebuild(k); });
+      meta = loaded.meta || {};
+      meta.settings = Object.assign({}, DEFAULT_SETTINGS, meta.settings || {});
+      emit({ type: 'revert' });
+      if (IBP.ui) IBP.ui.toast('تغییر ذخیره نشد و صفحه به داده سرور برگشت', 'warning');
+      if (IBP.app && IBP.app.refresh) IBP.app.refresh();
+    }).catch(function () { /* شبکه */ }).then(function () { reverting = null; });
   }
   /** نگهبان دسترسی (حالت سرور): پیش از هر تغییر؛ پیام خطا یا null */
   var guardFn = null;

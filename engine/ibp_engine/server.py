@@ -37,16 +37,20 @@ AREAS = {
     "settings": "تنظیمات شرکت",
 }
 ENTITY_AREA = {
-    **{e: "masterdata" for e in ("plants", "warehouses", "resources", "families", "products", "routings", "suppliers", "materials", "bom", "channels", "regions", "customers")},
-    **{e: "data" for e in ("salesActuals", "inventory", "materialInventory")},
-    **{e: "demand" for e in ("forecasts", "events", "eventImpacts", "demandAdjustments")},
-    "budgets": "finance",
+    **{e: "masterdata" for e in ("plants", "warehouses", "resources", "families", "products", "routings", "suppliers", "materials", "bom", "channels", "regions", "customers",
+                                 "processYields", "calendar")},
+    **{e: "data" for e in ("salesActuals", "inventory", "materialInventory", "openingBalances")},
+    **{e: "demand" for e in ("forecasts", "events", "eventImpacts", "demandAdjustments", "promotions", "demandInputs")},
+    "materialPurchases": "supply",
+    **{e: "finance" for e in ("budgets", "cashItems", "loans")},
     "actions": "review",
     "cycleSteps": "review",
 }
 META_AREA = {
     "settings": "settings", "seeded": "data", "lastImport": "data",
-    "statRun": "demand", "supplyRun": "supply", "mpsOverrides": "supply", "icRequests": "supply",
+    "statRun": "demand", "supplyRun": "supply", "mpsOverrides": "supply",
+    "icRequests": "supply", "icCommitments": "supply", "icDemand": "supply", "icSupplyImport": "supply",
+    "flowApproval": "review", "flowApprovals": "review",
     "scenarios": "finance", "reports": "review",
 }
 # نتایج محاسباتی که هر کاربرِ دارای دسترسی مشاهده می‌تواند تازه کند (داده مبنا را تغییر نمی‌دهند)
@@ -435,7 +439,8 @@ def build_router(store: Store, info: dict[str, Any]) -> APIRouter:
 
     @r.put("/companies/{code}/summary")
     def set_summary(code: str, d: dict[str, Any] = Body(...), authorization: str | None = Header(None)) -> dict[str, Any]:
-        code = need_view(user_of(authorization), code)
+        # خلاصه شرکت در داشبورد هلدینگ دیده می‌شود؛ فقط کسی که اجازه ویرایش برنامه دارد می‌تواند آن را بنویسد
+        code = need_edit(user_of(authorization), code, "review")
         with store.lock:
             store.db.execute("UPDATE companies SET summary=? WHERE code=?", (json.dumps(d, ensure_ascii=False), code))
             store.db.commit()
@@ -605,8 +610,39 @@ PUBLIC_PREFIXES = ("/api/", "/health")
 ANALYSIS_PREFIXES = ("/portfolio/", "/demand/", "/supply/", "/scenarios/", "/reports/", "/agent/")
 
 
-def install(app: Any, data_dir: str, app_dir: str | None, version: str) -> Store:
-    """فعال‌سازی حالت سرور روی برنامه FastAPI موتور."""
+def parse_allowlist(spec: str | None) -> list[Any]:
+    """«10.0.0.0/8, 192.168.1.20» → فهرست شبکه‌ها؛ خالی = همه مجاز"""
+    import ipaddress
+
+    nets = []
+    for part in (spec or "").replace(";", ",").split(","):
+        part = part.strip()
+        if part:
+            nets.append(ipaddress.ip_network(part, strict=False))
+    return nets
+
+
+def ip_allowed(ip: str | None, nets: list[Any]) -> bool:
+    import ipaddress
+
+    if not nets:
+        return True
+    try:
+        addr = ipaddress.ip_address((ip or "").split("%")[0])
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True  # خود رایانه سرور همیشه مجاز است (مدیریت و پشتیبان‌گیری)
+    return any(addr in n for n in nets)
+
+
+def install(app: Any, data_dir: str, app_dir: str | None, version: str,
+            allow_ips: str | None = None, https: bool = False) -> Store:
+    """فعال‌سازی حالت سرور روی برنامه FastAPI موتور.
+
+    allow_ips: فهرست نشانی/شبکه‌های مجاز (مثلاً «10.0.0.0/8,192.168.1.0/24»)؛ بقیه با 403 رد می‌شوند.
+    https: اتصال با گواهی TLS؛ سرآیند HSTS فرستاده می‌شود.
+    """
     from fastapi.middleware.gzip import GZipMiddleware
     from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
@@ -615,6 +651,19 @@ def install(app: Any, data_dir: str, app_dir: str | None, version: str) -> Store
     app.state.ibp_store = store
     app.include_router(build_router(store, {"version": version}))
     app.add_middleware(GZipMiddleware, minimum_size=2048)
+    nets = parse_allowlist(allow_ips if allow_ips is not None else os.environ.get("IBP_ALLOW_IPS"))
+
+    @app.middleware("http")
+    async def ip_allowlist_and_headers(request: Request, call_next):
+        if not ip_allowed(request.client.host if request.client else None, nets):
+            return JSONResponse({"detail": "دسترسی از این نشانی مجاز نیست"}, status_code=403)
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        if https:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return resp
 
     @app.middleware("http")
     async def require_login_for_analysis(request: Request, call_next):

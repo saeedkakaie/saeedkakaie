@@ -24,7 +24,7 @@
 (function (IBP) {
   'use strict';
 
-  var J = IBP.jalali, S = IBP.store, A = IBP.analytics;
+  var J = IBP.jalali, S = IBP.store, A = IBP.analytics, F = IBP.fmt;
   var cache = { key: null, value: null };
   var clsCache = { v: -1 };
 
@@ -939,7 +939,7 @@
     var cp = IBP.pc.coproducts(periods, prodMap, demMap);
     var cs = cash(cfg, periods, dem, cap, mr);
     var storage = storageCheck(periods, cap, mr);
-    var warnings = [].concat(dem.warnings, (cap.materialGate.warnings || []), cs.warnings, storage,
+    var warnings = [].concat(dem.warnings, (cap.materialGate.warnings || []), cs.warnings, storage, icStaleness(cycle, env),
       cp.errors.map(function (e) { return { level: 'critical', text: e.text }; }),
       mr.rows.filter(function (r) { return r.ignoredOnOrder > 0; }).map(function (r) { return { level: 'info', text: 'سفارش در راه «' + r.material.name + '» در موجودی مواد نادیده گرفته شد چون ردیف «سفارش‌شده» در برنامه ورود دارد (بدون شمارش دوباره)' }; }));
     var out = {
@@ -1006,6 +1006,41 @@
   }
 
   /* ======================= جریان‌های درون‌گروهی (زنجیره گندم و …) ======================= */
+  /** هشدار کهنگی داده درون‌گروهی: نیاز خریداران یا برنامه تحویل تأمین‌کننده از چرخه قبل یا بیش از ۳۰ روز پیش */
+  var IC_STALE_DAYS = 30;
+  function icStaleness(cycle, env) {
+    var out = [], now = Date.now();
+    var age = function (iso) { return iso ? Math.floor((now - Date.parse(iso)) / 864e5) : null; };
+    var icProducts = S.all('products').filter(function (p) { return p.intercompany && p.active !== false; });
+    var icd = S.meta('icDemand');
+    if (icProducts.length) {
+      if (!icd) out.push({ level: 'warning', text: 'نیاز شرکت‌های خریدار گروه هنوز دریافت نشده؛ کالاهای درون‌گروهی با پیش‌بینی آماری حساب شده‌اند («دریافت نیاز شرکت‌های خریدار»)' });
+      else {
+        if (icd.cycle !== cycle) out.push({ level: 'warning', text: 'نیاز شرکت‌های خریدار مربوط به چرخه قبل است؛ دوباره دریافت کنید' });
+        else if (age(icd.at) > IC_STALE_DAYS) out.push({ level: 'warning', text: 'نیاز شرکت‌های خریدار ' + F.num(age(icd.at)) + ' روز پیش دریافت شده؛ دوباره دریافت کنید' });
+        (icd.sources || []).filter(function (x) { return x.stale; }).forEach(function (x) {
+          out.push({ level: 'warning', text: 'برنامه ' + x.companyName + ' برای «' + x.material + '» از چرخه قبل است (هنوز برنامه چرخه جاری را منتشر یا تأیید نکرده)' });
+        });
+        (icd.sources || []).filter(function (x) { return !x.stale && !x.approvedAt; }).forEach(function (x) {
+          out.push({ level: 'info', text: 'نیاز ' + x.companyName + ' برای «' + x.material + '» هنوز تأیید نشده (مبنا: ' + x.basis + ')' });
+        });
+      }
+    }
+    var icKeys = ((env && env.keys) || []).filter(function (k) { return k.material.internalCompany; });
+    if (icKeys.length) {
+      var imp = S.meta('icSupplyImport');
+      if (!imp) out.push({ level: 'warning', text: 'برنامه تحویل تأمین‌کننده گروه (' + icKeys.map(function (k) { return k.material.name; }).join('، ') + ') هنوز دریافت نشده' });
+      else {
+        if (imp.cycle !== cycle) out.push({ level: 'warning', text: 'برنامه تحویل تأمین‌کننده گروه مربوط به چرخه قبل است؛ دوباره دریافت کنید' });
+        else if (age(imp.at) > IC_STALE_DAYS) out.push({ level: 'warning', text: 'برنامه تحویل تأمین‌کننده گروه ' + F.num(age(imp.at)) + ' روز پیش دریافت شده؛ دوباره دریافت کنید' });
+        (imp.items || []).filter(function (x) { return x.cycle !== cycle; }).forEach(function (x) {
+          out.push({ level: 'warning', text: x.company + ' برای «' + x.material + '» هنوز برنامه چرخه جاری را منتشر نکرده؛ برنامه چرخه قبل به کار رفت' });
+        });
+      }
+    }
+    return out;
+  }
+
   function kgOf(q, m) { return m.uom === 'تن' ? q * 1000 : q; }
   /**
    * نیاز این شرکت به کالای شرکت‌های دیگر گروه (کیلوگرم در ماه):

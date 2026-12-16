@@ -11,6 +11,24 @@
   <script>
     // اعمال پوسته پیش از نمایش صفحه تا صفحه چشمک نزند
     try { var t = localStorage.getItem('ibp-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    // نگهبان بارگذاری: اگر فایلی از پوشه برنامه پیدا نشود (مثلاً index.html از داخل zip باز شده)، به‌جای «در حال بارگذاری» بی‌پایان پیام روشن نشان داده شود
+    (function () {
+      var failed = [];
+      function show() {
+        var b = document.getElementById('boot'); if (!b) return;
+        var inZip = /\.zip[\/\\]|\\Temp\\|%5CTemp%5C|\/Temp\//i.test(decodeURIComponent(location.href));
+        b.querySelector('.boot-inner').innerHTML = '<div class="boot-logo">IBP</div><div style="max-width:560px;line-height:2;text-align:right">' +
+          '<b>برنامه کامل بارگذاری نشد.</b><br>' + (failed.length ? 'فایل‌های پیدانشده: <code dir="ltr">' + failed.slice(0, 4).join('، ') + '</code><br>' : '') +
+          (inZip ? 'به نظر می‌رسد فایل از داخل zip باز شده است. ' : '') +
+          'فایل zip را کامل استخراج کنید (کلیک راست ← Extract All) و index.html را از پوشه استخراج‌شده باز کنید؛ پوشه‌های js، assets و vendor باید کنار آن باشند. ' +
+          'یا از نسخه تک‌فایلی (IBP.html) استفاده کنید.</div>';
+      }
+      window.addEventListener('error', function (e) {
+        var el = e.target;
+        if (el && (el.tagName === 'SCRIPT' || el.tagName === 'LINK')) { failed.push(el.getAttribute('src') || el.getAttribute('href')); show(); }
+      }, true);
+      window.addEventListener('load', function () { setTimeout(function () { if (!(window.IBP && IBP.app)) show(); }, 15000); });
+    })();
   </script>
 </head>
 <body>

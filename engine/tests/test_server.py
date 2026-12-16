@@ -96,3 +96,46 @@ def test_admin_safety_and_analysis_requires_login(env):
     uid = [u for u in c.get("/api/users", headers=admin).json() if u["username"] == "planner"][0]["id"]
     c.put(f"/api/users/{uid}", json={"active": False}, headers=admin)
     assert c.get("/api/auth/me", headers=p).status_code == 401
+
+
+def test_new_entities_have_areas_and_summary_needs_edit(env):
+    """ایراد ۳۵ و ۳۶: موجودیت‌ها/متاهای جدید حوزه دارند؛ مشاهده‌گر خلاصه شرکت را نمی‌نویسد"""
+    c, store, admin, login = env
+    p, v = login("planner", "planner-pass"), login("boss", "viewer-pass", "c2")
+    # برنامه‌ریز حوزه تقاضا: نظر ذینفعان و طرح‌های فروش را ذخیره می‌کند
+    for ent in ("demandInputs", "promotions"):
+        assert c.post("/api/companies/ZMC/put", json={"entity": ent, "records": [{"id": "x1"}]}, headers=p).status_code == 200, ent
+    # ولی خرید مواد، مالی و تقویم/بازده فرایند در حوزه او نیست
+    for ent in ("materialPurchases", "cashItems", "loans", "processYields", "calendar", "openingBalances"):
+        assert c.post("/api/companies/ZMC/put", json={"entity": ent, "records": [{"id": "x1"}]}, headers=p).status_code == 403, ent
+    # همه موجودیت‌های ورودی برنامه حوزه دارند
+    for ent in ("demandInputs", "promotions", "materialPurchases", "cashItems", "loans", "processYields", "calendar", "openingBalances"):
+        assert ent in server.ENTITY_AREA
+    for key in ("flowApproval", "flowApprovals", "icCommitments", "icDemand", "icSupplyImport"):
+        assert key in server.META_AREA
+    # موجودیت ناشناخته برای غیرمدیر رد می‌شود
+    assert c.post("/api/companies/ZMC/put", json={"entity": "unknownThing", "records": [{"id": "x"}]}, headers=p).status_code == 403
+    # خلاصه شرکت: مشاهده‌گر نه؛ مدیر بله
+    assert c.put("/api/companies/ZMC/summary", json={"revenue": 1}, headers=v).status_code == 403
+    assert c.put("/api/companies/ZMC/summary", json={"revenue": 1}, headers=admin).status_code == 200
+
+
+def test_ip_allowlist_and_security_headers(tmp_path):
+    """ایراد ۴۴: فهرست نشانی‌های مجاز، HSTS در حالت HTTPS و سرآیندهای امنیتی"""
+    assert server.ip_allowed("10.1.2.3", server.parse_allowlist("10.0.0.0/8, 192.168.1.20"))
+    assert server.ip_allowed("192.168.1.20", server.parse_allowlist("10.0.0.0/8, 192.168.1.20"))
+    assert not server.ip_allowed("192.168.1.21", server.parse_allowlist("10.0.0.0/8, 192.168.1.20"))
+    assert server.ip_allowed("127.0.0.1", server.parse_allowlist("10.0.0.0/8"))   # خود سرور
+    assert server.ip_allowed("8.8.8.8", server.parse_allowlist(""))                # بدون فهرست = همه
+    assert not server.ip_allowed("not-an-ip", server.parse_allowlist("10.0.0.0/8"))
+
+    blocked = FastAPI()
+    server.install(blocked, str(tmp_path / "a"), None, "test", allow_ips="10.0.0.0/8")
+    assert TestClient(blocked).get("/api/server/info").status_code == 403   # نشانی آزمون در فهرست نیست
+
+    ok = FastAPI()
+    server.install(ok, str(tmp_path / "b"), None, "test", allow_ips="", https=True)
+    r = TestClient(ok).get("/api/server/info")
+    assert r.status_code == 200
+    assert r.headers["strict-transport-security"].startswith("max-age=")
+    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "SAMEORIGIN"

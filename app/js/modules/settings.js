@@ -41,6 +41,9 @@
     var service = pctInput(st.serviceLevelTarget), accT = pctInput(st.forecastAccuracyTarget);
     var uWarn = pctInput(st.utilizationWarn), uMax = pctInput(st.utilizationMax), excess = numInput(st.excessMonths);
     var abcA = pctInput(st.abcA || 0.8), abcB = pctInput(st.abcB || 0.95), xyzX = numInput(st.xyzX || 0.2), xyzY = numInput(st.xyzY || 0.5);
+    var errCorr = numInput(st.errorCorrelation !== undefined ? st.errorCorrelation : 0);
+    var icPrio = h('select', h('option', { value: 'group' }, 'اول نیاز شرکت‌های گروه'), h('option', { value: 'margin' }, 'بر اساس حاشیه سود (بدون اولویت گروه)'));
+    icPrio.value = st.icPriority || 'group';
     var ssMethod = h('select', h('option', { value: 'statistical' }, 'آماری (سطح خدمت × خطای پیش‌بینی)'), h('option', { value: 'days' }, 'روز ثابت هر محصول'));
     ssMethod.value = st.ssMethod || 'statistical';
     var overtime = pctInput(st.overtimePct !== undefined ? st.overtimePct : 0.1), prebuild = numInput(st.prebuildMonths !== undefined ? st.prebuildMonths : 3), prodLead = numInput(st.productionLeadDays || 7);
@@ -62,6 +65,7 @@
         abcA: readPct(abcA) || 0.8, abcB: readPct(abcB) || 0.95, xyzX: F.parseNumber(xyzX.value) || 0.2, xyzY: F.parseNumber(xyzY.value) || 0.5,
         engineUrl: engineUrl.value.trim() || 'http://127.0.0.1:8765',
         ssMethod: ssMethod.value, overtimePct: readPct(overtime) || 0, prebuildMonths: Math.max(0, F.parseNumber(prebuild.value) || 0), productionLeadDays: F.parseNumber(prodLead.value) || 7,
+        errorCorrelation: Math.max(0, Math.min(1, F.parseNumber(errCorr.value) || 0)), icPriority: icPrio.value,
         costInflation: readPct(costInfl) || 0, holdingRate: readPct(holdR) || 0, overtimePremium: readPct(otPrem) || 0, dpoDays: F.parseNumber(dpo.value) || 0,
         fcOrigins: Math.max(3, Math.min(24, F.parseNumber(fcOrigins.value) || 12)), fcLead: Math.max(1, Math.min(12, F.parseNumber(fcLead.value) || 3)), fcMetric: fcMetric.value
       };
@@ -105,6 +109,8 @@
           field('سقف اضافه‌کاری', overtime, 'نسبت به ظرفیت عادی هر خط'),
           field('حداکثر پیش‌ساخت (ماه)', prebuild, 'تولید زودتر از ماه تقاضا با رعایت ماندگاری'),
           field('زمان تولید و آزادسازی (روز)', prodLead, 'برای محاسبه ذخیره اطمینان'),
+          field('همبستگی خطای پیش‌بینی محصولات', errCorr, '۰ = مستقل (کمترین ذخیره ماده کلیدی)، ۱ = کاملاً هم‌جهت؛ برای ذخیره اطمینان ماده کلیدی'),
+          field('اولویت تخصیص در کمبود ماده', icPrio, 'نیاز شرکت‌های گروه پیش از فروش بیرونی یا فقط بر اساس حاشیه سود'),
           field('تورم ماهانه هزینه‌ها', costInfl, 'بهای مواد و تبدیل در سود و زیان برنامه'),
           field('هزینه نگهداری ماهانه موجودی', holdR, 'نسبت به ارزش موجودی'),
           field('صرف اضافه‌کاری', otPrem, 'نسبت به هزینه ساعت عادی'),
@@ -132,6 +138,18 @@
           h('div.ep-icon', { html: icon('python', 22) }),
           h('div', { style: { flex: 1, minWidth: '240px' } },
             h('div.ep-d', { html: 'اجرا: <code>engine/start_engine.bat</code>' })))), 'python'));
+
+    /* ---------------- دستیار هوشمند (Claude): پیش‌فرض خاموش ---------------- */
+    var aiChk = h('input', { type: 'checkbox' }); aiChk.checked = !!st.aiAllowed;
+    root.appendChild(section('دستیار هوشمند (Claude)', st.aiAllowed ? 'مجاز برای این شرکت' : 'خاموش (پیش‌فرض)',
+      h('div',
+        h('p.cell-sub', { style: { lineHeight: '2' } }, 'دستیار به‌طور پیش‌فرض فقط با «مدل داخلی» و بدون ارسال داده کار می‌کند. اگر Claude را مجاز کنید، پرسش کاربر و نتایج تجمیعی ابزارهای تحلیل (نام و کد محصول، مشتری و کانال، مقادیر فروش، پیش‌بینی، موجودی و مالی) از طریق موتور تحلیل به سرویس Anthropic (خارج از کشور) فرستاده می‌شود. کلید API فقط روی موتور است. هر کاربر نیز پیش از نخستین استفاده باید جداگانه تأیید کند.'),
+        h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0' } }, aiChk, h('span', 'استفاده از Claude برای این شرکت مجاز است')),
+        h('button.btn', { type: 'button', html: icon('check', 16) + '<span>ذخیره</span>', onclick: function () {
+          try { S.saveSettings({ aiAllowed: aiChk.checked, aiAllowedAt: aiChk.checked ? new Date().toISOString() : null }); } catch (e) { return; }
+          if (!aiChk.checked) S.setMeta('agentMode', 'local');
+          IBP.ui.toast(aiChk.checked ? 'Claude برای این شرکت مجاز شد' : 'Claude خاموش شد', 'success'); IBP.app.render(true);
+        } })), 'sparkles'));
 
     /* ---------------- نسخه رومیزی ویندوز (فقط داخل برنامه نصبی) ---------------- */
     if (window.ibpDesktop) root.appendChild(desktopSection());

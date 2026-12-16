@@ -40,9 +40,27 @@
     try { if (JSON.stringify(api).length > 400000) { api = []; c.api = []; } } catch (e) { api = []; }
     S.setMeta('agentChat', { items: c.items.map(function (it) { return it.views ? Object.assign({}, it, { views: it.views.map(slimView) }) : it; }), api: api });
   }
+  /** Claude فقط با سه شرط: مجوز شرکت (تنظیمات)، تأیید همین کاربر، و آماده بودن موتور */
   function mode() {
     var m = S.meta('agentMode') || 'local';
-    return m === 'claude' && AG.claudeAvailable() ? 'claude' : 'local';
+    return m === 'claude' && AG.claudeAllowed() && AG.claudeAvailable() ? 'claude' : 'local';
+  }
+  function enableClaude(cs) {
+    if (!S.settings().aiAllowed) {
+      UI.modal({ title: 'Claude برای این شرکت خاموش است', body: h('div', h('p', 'به‌طور پیش‌فرض داده‌ای از برنامه خارج نمی‌شود. مدیر شرکت می‌تواند در «تنظیمات ← دستیار هوشمند (Claude)» استفاده از آن را مجاز کند.')),
+        actions: [{ label: 'بستن' }, { label: 'رفتن به تنظیمات', primary: true, onClick: function () { location.hash = '#/settings'; } }] });
+      return;
+    }
+    if (!cs.ok) { claudeHelp(cs); return; }
+    if (S.meta('agentConsent')) { S.setMeta('agentMode', 'claude'); IBP.app.render(true); return; }
+    UI.modal({ title: 'تأیید ارسال داده به Claude', body: h('div',
+      h('p', 'با فعال کردن Claude موارد زیر از طریق موتور تحلیل به سرویس Anthropic فرستاده می‌شود:'),
+      h('ul.agent-help', h('li', 'متن پرسش شما و تاریخچه همین گفتگو'), h('li', 'نتایج تجمیعی ابزارهای تحلیل: نام و کد محصول، مشتری و کانال، مقادیر فروش، پیش‌بینی، موجودی، تأمین و مالی'), h('li', 'نام شرکت و دوره برنامه')),
+      h('p.cell-sub', 'فایل‌ها و پایگاه داده کامل فرستاده نمی‌شود. هر زمان می‌توانید به «مدل داخلی» برگردید.')),
+      actions: [{ label: 'انصراف' }, { label: 'موافقم، فعال شود', primary: true, onClick: function () {
+        S.setMeta('agentConsent', { at: new Date().toISOString(), user: IBP.server && IBP.server.user && IBP.server.user() ? IBP.server.user().username : null });
+        S.setMeta('agentMode', 'claude'); IBP.app.render(true);
+      } }] });
   }
 
   /* ---------------- متن (Markdown ساده) ---------------- */
@@ -235,8 +253,8 @@
     var c = chat(), cs = AG.claudeStatus(), m = mode();
     var seg = h('div.seg.agent-mode', { role: 'tablist', 'aria-label': 'موتور پاسخ' },
       h('button' + (m === 'local' ? '.on' : ''), { type: 'button', role: 'tab', html: icon('cpu', 14) + '<span>مدل داخلی</span>', title: 'بدون اینترنت؛ داده از برنامه خارج نمی‌شود', onclick: function () { S.setMeta('agentMode', 'local'); IBP.app.render(true); } }),
-      h('button' + (m === 'claude' ? '.on' : '') + (cs.ok ? '' : '.disabled'), { type: 'button', role: 'tab', html: icon('sparkles', 14) + '<span>Claude</span>', title: cs.ok ? 'Claude (' + cs.model + ') از طریق موتور تحلیل' : 'غیرفعال: ' + cs.text,
-        onclick: function () { if (!cs.ok) { claudeHelp(cs); return; } S.setMeta('agentMode', 'claude'); IBP.app.render(true); } }));
+      h('button' + (m === 'claude' ? '.on' : '') + (cs.ok && S.settings().aiAllowed ? '' : '.disabled'), { type: 'button', role: 'tab', html: icon('sparkles', 14) + '<span>Claude</span>', title: !S.settings().aiAllowed ? 'خاموش (پیش‌فرض)؛ در تنظیمات مجاز می‌شود' : cs.ok ? 'Claude (' + cs.model + ') از طریق موتور تحلیل' : 'غیرفعال: ' + cs.text,
+        onclick: function () { enableClaude(cs); } }));
     var newBtn = h('button.btn.btn-sm', { type: 'button', html: icon('refresh', 14) + '<span>گفتگوی جدید</span>', onclick: function () { state.chat = { items: [], api: [] }; persist(); IBP.app.render(true); } });
     var allBtn = UI.excelButton('خروجی کل گفتگو', function () {
       var bots = c.items.filter(function (x) { return x.role === 'bot'; });
