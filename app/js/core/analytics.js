@@ -114,7 +114,8 @@
       return A.forecastMap('تأییدشده', cycle).size > 0 ? 'تأییدشده' : 'اجماعی';
     },
     forecastQty: function (productId, period, version, cycle) {
-      var m = A.forecastMap(version || 'اجماعی', cycle || A.ctx().cycle).get(productId);
+      cycle = cycle || A.ctx().cycle;
+      var m = A.forecastMap(version || A.planVersion(cycle), cycle).get(productId);
       return m ? (m.get(period) || 0) : 0;
     },
     priceAt: function (p, period) {
@@ -123,15 +124,23 @@
     },
     /** درآمد پیش‌بینی‌شده یک دوره (تخفیف میانگین کانال‌ها لحاظ می‌شود) */
     forecastTotal: function (period, version, cycle, productFilter) {
-      var ctx = A.ctx(), fm = A.forecastMap(version || 'اجماعی', cycle || ctx.cycle), out = { qty: 0, revenue: 0, cost: 0 };
+      var ctx = A.ctx(); cycle = cycle || ctx.cycle; version = version || A.planVersion(cycle);
+      var fm = A.forecastMap(version, cycle), out = { qty: 0, revenue: 0, cost: 0 };
       var disc = A.avgDiscount();
+      // برنامه تأییدشده درآمد خود را (با اثر قیمتی پروموشن) ثبت کرده است؛ همان عدد چرخه IBP
+      var rv = version === 'تأییدشده' ? memo('fcrev:' + cycle, function () {
+        var o = new Map();
+        S.all('forecasts').forEach(function (f) { if (f.version === 'تأییدشده' && f.cycle === cycle && f.revenue !== undefined && f.revenue !== null) o.set(f.productId + '|' + f.period, (o.get(f.productId + '|' + f.period) || 0) + f.revenue); });
+        return o;
+      }) : null;
       fm.forEach(function (m, pid) {
         var q = m.get(period);
         if (!q) return;
         var p = S.get('products', pid);
         if (!p || (productFilter && !productFilter(p))) return;
         out.qty += q;
-        out.revenue += q * A.priceAt(p, period) * (1 - disc);
+        var rr = rv ? rv.get(pid + '|' + period) : undefined;
+        out.revenue += rr !== undefined ? rr : q * A.priceAt(p, period) * (1 - disc);
         out.cost += q * p.unitCost * Math.pow(1 + ctx.inflation, J.diff(ctx.cycle, period));
       });
       return out;
@@ -158,12 +167,13 @@
     },
 
     /** دقت پیش‌بینی lag-1: WMAPE و Bias روی دوره‌های داده‌شده */
-    accuracy: function (periods, productFilter) {
-      var key = 'acc:' + periods.join(',') + (productFilter ? ':' + productFilter.key : '');
+    accuracy: function (periods, productFilter, version) {
+      // نسخه پیش‌فرض: برنامه مبنای هر چرخه (تأییدشده اگر بوده، وگرنه اجماعی)
+      var key = 'acc:' + (version || 'plan') + ':' + periods.join(',') + (productFilter ? ':' + productFilter.key : '');
       return memo(key, function () {
         var si = A.salesIndex(), absErr = 0, err = 0, act = 0, byProduct = new Map(), byPeriod = [];
         periods.forEach(function (per) {
-          var fm = A.forecastMap('اجماعی', J.addMonths(per, -1));
+          var pc = J.addMonths(per, -1), fm = A.forecastMap(version || A.planVersion(pc), pc);
           var pe = 0, pa = 0, pErr = 0;
           var actuals = si.get(per) || new Map();
           var pids = new Set(Array.from(fm.keys()).concat(Array.from(actuals.keys())));
@@ -218,12 +228,15 @@
     coverage: function () {
       return memo('coverage', function () {
         var ctx = A.ctx(), inv = A.inventoryByProduct(), st = ctx.settings;
-        var next = J.range(ctx.cycle, 3);
+        var next = J.range(ctx.cycle, 3), ssInfo = {};
+        try { ssInfo = IBP.flow ? IBP.flow.compute().capacity.ssInfo || {} : {}; } catch (e) { ssInfo = {}; }
         return S.all('products').filter(function (p) { return p.active !== false; }).map(function (p) {
           var demand = sum(next, function (per) { return A.forecastQty(p.id, per); }) / 3;
           var q = inv.get(p.id) || 0;
           var months = demand > 0 ? q / demand : (q > 0 ? Infinity : 0);
-          var ssMonths = (p.safetyStockDays || 0) / 30;
+          // همان ذخیره اطمینان چرخه IBP (یک تابع)؛ در نبود آن، روز تعریف‌شده محصول
+          var si = ssInfo[p.id];
+          var ssMonths = si && si.d > 0 ? si.ss / si.d : (p.safetyStockDays || 0) / 30;
           var status = 'ok';
           if (demand > 0 && months < ssMonths) status = 'critical';
           else if (demand > 0 && months < ssMonths + 0.5) status = 'warning';

@@ -50,7 +50,7 @@
     M.acc12 = A.accuracy(J.range(J.addMonths(cycle, -12), 12), pf);
     M.cov = A.coverage().filter(function (c) { return !pf || pf(c.product); });
     M.invValue = A.sum(M.cov, function (c) { return c.value; });
-    var cogsNext = A.sum(next3, function (p) { return A.forecastTotal(p, 'اجماعی', cycle, pf).cost; }) / 3;
+    var cogsNext = A.sum(next3, function (p) { return A.forecastTotal(p, A.planVersion(cycle), cycle, pf).cost; }) / 3;
     M.monthsCover = cogsNext ? M.invValue / cogsNext : null;
     M.shortCount = M.cov.filter(function (c) { return c.status === 'critical'; }).length;
     var famRes = null;
@@ -69,7 +69,7 @@
     M.accTarget = st.forecastAccuracyTarget || 0.8;
     // روند
     M.trend = M.hist24.concat(M.next12).map(function (p, i) {
-      var isHist = i < 24, a = isHist ? A.salesTotal(p, pf) : null, f = isHist ? null : A.forecastTotal(p, 'اجماعی', cycle, pf), b = A.budgetTotal(p, pf);
+      var isHist = i < 24, a = isHist ? A.salesTotal(p, pf) : null, f = isHist ? null : A.forecastTotal(p, A.planVersion(cycle), cycle, pf), b = A.budgetTotal(p, pf);
       return { period: p, actQty: a ? a.qty : null, actRev: a ? a.revenue : null, fcQty: f ? f.qty : null, fcRev: f ? f.revenue : null, budQty: b.qty || null, budRev: b.revenue || null };
     });
     // خانواده / محصول

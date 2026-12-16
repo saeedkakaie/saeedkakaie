@@ -379,7 +379,15 @@
     return {
       cycle: cycle, hist: hist, fut: fut, xH: xH, xF: xF, options: opts.backtest || null,
       items: products.map(function (p) {
-        var y = hist.map(function (per) { var m = si.get(per), v = m && m.get(p.id); return v ? v.qty : 0; });
+        // فروش پایه اصلاح‌شده: مقدار اصلاح‌شده ثبت‌شده؛ ماه کمبود موجودی بدون اصلاح ← میانگین ماه‌های سالم مجاور
+        var rec = hist.map(function (per) { var m = si.get(per); return m && m.get(p.id); });
+        var y = rec.map(function (v) { return v ? (v.adjustedQty !== undefined ? v.adjustedQty : v.qty) : 0; });
+        rec.forEach(function (v, i) {
+          if (!v || !v.stockout || v.adjustedQty !== v.qty) return;
+          var nb = [];
+          for (var k = 1; k <= 3 && nb.length < 4; k++) [i - k, i + k].forEach(function (j) { if (j >= 0 && j < rec.length && rec[j] && !rec[j].stockout && nb.length < 4) nb.push(y[j]); });
+          if (nb.length) y[i] = Math.max(y[i], nb.reduce(function (a, c) { return a + c; }, 0) / nb.length);
+        });
         var firstSale = y.findIndex(function (v) { return v > 0; });
         var from = Math.max(0, firstSale);
         return {

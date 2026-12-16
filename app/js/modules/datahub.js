@@ -13,9 +13,9 @@
     var A = IBP.analytics, ctx = A.ctx(), cycle = ctx.cycle;
     var products = S.all('products').filter(function (p) { return p.active !== false; });
     var routed = new Set(S.all('routings').map(function (r) { return r.productId; }));
-    var bommed = new Set(S.all('bom').map(function (b) { return b.productId; }));
+    var bommed = new Set(IBP.pc.bom(cycle).map(function (b) { return b.productId; }));
     var inv = new Set(S.all('inventory').map(function (r) { return r.productId; }));
-    var fcNow = A.forecastMap('اجماعی', cycle);
+    var fcNow = A.forecastMap(A.planVersion(cycle), cycle);
     var months = A.periodsWithSales().filter(function (p) { return p < cycle; });
     var fy = J.fiscalYear(cycle, ctx.settings.fiscalStartMonth || 1);
     var fyPeriods = new Set(J.fiscalYearPeriods(fy, ctx.settings.fiscalStartMonth || 1));

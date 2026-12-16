@@ -43,7 +43,7 @@
     S.all('materials').forEach(function (m) { mats[m.id] = m; });
     var out = {};
     S.all('products').forEach(function (p) { out[p.id] = { matDom: 0, matImp: 0, matIc: 0, conv: 0, overhead: 0 }; });
-    S.all('bom').forEach(function (b) {
+    IBP.pc.bom(A.ctx().cycle).forEach(function (b) {
       var m = mats[b.materialId], u = out[b.productId];
       if (!m || !u) return;
       var c = b.qtyPer * (1 + (b.scrap || 0)) * (m.unitCost || 0);
@@ -99,7 +99,7 @@
       for (var t = 0; t < T; t++) {
         var infl = Math.pow(1 + fs.costInflation, t);
         var sold = Math.max(0, r.demand[t] - r.shortage[t]);
-        var price = A.priceAt(p, per[t]) * (1 - disc) * kP;
+        var price = A.priceAt(p, per[t]) * (1 - disc) * kP * (r.priceMult ? r.priceMult[t] : 1);
         var mat = (u.matDom + u.matIc) * infl * kM + u.matImp * infl * kM * kFx;
         var conv = u.conv * infl * kC, oh = u.overhead * infl;
         var rev = sold * price;

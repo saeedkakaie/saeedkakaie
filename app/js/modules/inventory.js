@@ -102,17 +102,13 @@
   function renderSafety(root) {
     var c = cur(), pl = c.plan, o = pl.options, st = S.settings();
     var panel = h('div.engine-panel', { style: { marginBottom: '16px', flexWrap: 'wrap' } }, h('div.ep-icon', { html: icon('target', 22) }),
-      h('div', { style: { flex: 1, minWidth: '260px' } }, h('div.ep-t', o.ssMethod === 'days' ? 'ذخیره اطمینان بر اساس روز تعریف‌شده هر محصول' : 'ذخیره اطمینان آماری: z × σ خطای پیش‌بینی × تقاضا × √زمان بازپرسازی'),
-        h('div.ep-d', 'سطح خدمت هدف ' + F.pct(o.serviceLevel, 0) + ' (z = ' + F.num(pl.z, 2) + ') · زمان بازپرسازی ' + F.num(1 + o.productionLeadDays / 30, 2) + ' ماه · σ از خطای بک‌تست روش منتخب پیش‌بینی (یا نوسان فروش) · سقف با ماندگاری محصول')));
+      h('div', { style: { flex: 1, minWidth: '260px' } }, h('div.ep-t', o.ssMethod === 'days' ? 'ذخیره اطمینان بر اساس روز تعریف‌شده هر محصول' : 'ذخیره اطمینان آماری: z × √((L+R)·σ² + d̄²·σL²)'),
+        h('div.ep-d', 'یک تابع برای چرخه IBP، این صفحه، سناریوها و موتور بهینه‌سازی · سطح خدمت (z) از ماتریس ABC×XYZ هر محصول · L = زمان تولید ' + F.num(IBP.flow.settings().prodLeadDays) + ' روز، R = دوره بازبینی ' + F.num(IBP.flow.settings().fgReviewDays) + ' روز · σ از خطای بک‌تست (یا نوسان فروش پس از حذف فصلی‌بودن) · سقف با ماندگاری محصول')));
     var mk = function (label, el) { return h('label.bt-ctl', h('span', label), el); };
     var method = h('select', h('option', { value: 'statistical' }, 'آماری (سطح خدمت)'), h('option', { value: 'days' }, 'روز ثابت هر محصول'));
     method.value = o.ssMethod;
     method.addEventListener('change', function () { S.saveSettings({ ssMethod: method.value }); IBP.supply.clearOptimized(); IBP.app.render(true); });
-    var sl = h('select');
-    [0.9, 0.93, 0.95, 0.97, 0.98, 0.99].forEach(function (v) { sl.appendChild(h('option', { value: v }, F.pct(v, 0))); });
-    sl.value = String(st.serviceLevelTarget || 0.95);
-    sl.addEventListener('change', function () { S.saveSettings({ serviceLevelTarget: Number(sl.value) }); IBP.supply.clearOptimized(); IBP.app.render(true); });
-    panel.appendChild(h('div.bt-controls', mk('روش', method), mk('سطح خدمت هدف', sl)));
+    panel.appendChild(h('div.bt-controls', mk('روش', method), h('a.btn.btn-sm', { href: '#/flow-mrp' }, 'ماتریس سطح خدمت ABC×XYZ')));
     root.appendChild(panel);
     var grid = h('div.dash-grid'); root.appendChild(grid);
     var rows = pl.rows;

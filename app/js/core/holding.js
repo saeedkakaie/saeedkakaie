@@ -93,7 +93,7 @@
         var u = f.unitCosts[pid];
         per.forEach(function (p, t) {
           var sold = Math.max(0, r.demand[t] - r.shortage[t]);
-          var price = IBP.analytics.priceAt(x.product, p) * (1 - IBP.analytics.avgDiscount());
+          var price = IBP.analytics.priceAt(x.product, p) * (1 - IBP.analytics.avgDiscount()) * (r.priceMult ? r.priceMult[t] : 1);
           ext.revenue[t] += sold * price;
           ext.gross[t] += sold * price - (x.qty ? x.cogs / x.qty : (u ? u.std : 0)) * sold;
         });

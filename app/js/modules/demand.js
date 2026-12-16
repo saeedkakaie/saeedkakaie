@@ -630,7 +630,7 @@
   function accuracyOf(kind, periods, prods) {
     var ids = new Set(prods.map(function (p) { return p.id; })), absE = 0, err = 0, act = 0, byP = {}, byPer = [];
     periods.forEach(function (per) {
-      var map = kind === 'naive' ? null : vmap(kind === 'stat' ? 'آماری' : 'اجماعی', J.addMonths(per, -1));
+      var map = kind === 'naive' ? null : vmap(kind === 'stat' ? 'آماری' : kind === 'appr' ? 'تأییدشده' : 'اجماعی', J.addMonths(per, -1));
       var pe = 0, pa = 0, has = false;
       prods.forEach(function (p) {
         if (!ids.has(p.id)) return;
@@ -654,7 +654,7 @@
   function renderAccuracy(root) {
     var b = base(), prods = activeProducts(), n = state.accMonths;
     var periods = J.range(J.addMonths(b.cycle, -n), n);
-    var V = { naive: accuracyOf('naive', periods, prods), stat: accuracyOf('stat', periods, prods), cons: accuracyOf('cons', periods, prods) };
+    var V = { naive: accuracyOf('naive', periods, prods), stat: accuracyOf('stat', periods, prods), cons: accuracyOf('cons', periods, prods), appr: accuracyOf('appr', periods, prods) };
     var seg = h('div.seg', { role: 'group', 'aria-label': 'بازه' });
     [3, 6, 12].forEach(function (m) { seg.appendChild(h('button' + (n === m ? '.on' : ''), { type: 'button', onclick: function () { state.accMonths = m; IBP.app.render(true); } }, F.num(m) + ' ماه')); });
     root.appendChild(h('div.filter-row', h('span.filter-pill', { html: icon('clock', 15) + '<span>بازه سنجش</span>' }), seg,
@@ -665,6 +665,7 @@
     kp.appendChild(UI.kpi({ icon: 'clock', label: 'دقت پیش‌بینی ساده (ماه قبل)', value: V.naive.accuracy, format: function (v) { return F.pct(v, 0); }, text: '—', foot: '<span>معیار مبنا</span>' }));
     kp.appendChild(UI.kpi({ icon: 'cpu', label: 'دقت پیش‌بینی آماری', value: V.stat.accuracy, format: function (v) { return F.pct(v, 0); }, text: '—', foot: '<span>سوگیری ' + F.signedPct(V.stat.bias) + '</span>' }));
     kp.appendChild(UI.kpi({ icon: 'users', label: 'دقت پیش‌بینی اجماعی', value: V.cons.accuracy, format: function (v) { return F.pct(v, 0); }, text: '—', foot: '<span>سوگیری ' + F.signedPct(V.cons.bias) + '</span>' }));
+    if (V.appr.accuracy !== null) kp.appendChild(UI.kpi({ icon: 'check', label: 'دقت برنامه تأییدشده', value: V.appr.accuracy, format: function (v) { return F.pct(v, 0); }, text: '—', foot: '<span>سوگیری ' + F.signedPct(V.appr.bias) + ' · برنامه قابل تأمین</span>' }));
     kp.appendChild(UI.kpi({ icon: 'sparkles', label: 'ارزش افزوده آماری (FVA)', value: fvaStat, format: function (v) { return (v >= 0 ? '+' : '') + F.num(v * 100, 1) + ' واحد'; }, text: '—', foot: '<span>آماری نسبت به ساده</span>' }));
     kp.appendChild(UI.kpi({ icon: 'users', label: 'ارزش افزوده قضاوت (FVA)', value: fvaCons, format: function (v) { return (v >= 0 ? '+' : '') + F.num(v * 100, 1) + ' واحد'; }, text: '—', foot: fvaCons !== null && fvaCons < 0 ? UI.statusBadge('warning', 'تعدیل‌ها دقت را کم کرده‌اند') : UI.statusBadge('good', 'تعدیل‌ها مفید بوده‌اند') }));
     var tsBad = Object.keys(V.cons.byProduct).filter(function (k) { return Math.abs(V.cons.byProduct[k].ts) > 4; }).length;
@@ -679,7 +680,7 @@
         { name: 'ساده', values: V.naive.byPeriod.map(function (x) { return x.accuracy; }), color: 'var(--series-7)' },
         { name: 'آماری', values: V.stat.byPeriod.map(function (x) { return x.accuracy; }), color: 'var(--series-3)' },
         { name: 'اجماعی', values: V.cons.byPeriod.map(function (x) { return x.accuracy; }), color: 'var(--series-1)' }
-      ], format: function (v) { return F.pct(v, 0); }, height: 260
+      ].concat(V.appr.accuracy !== null ? [{ name: 'تأییدشده (قابل تأمین)', values: V.appr.byPeriod.map(function (x) { return x.accuracy; }), color: 'var(--series-5)' }] : []), format: function (v) { return F.pct(v, 0); }, height: 260
     });
     grid.appendChild(lc.el);
     var famRows = S.all('families').map(function (f) {

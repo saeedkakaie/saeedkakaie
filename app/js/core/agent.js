@@ -359,7 +359,7 @@
     // چشم‌انداز: پیش‌بینی اجماعی ۶ ماه آینده
     var fut = J.range(c, 6), outlook = null;
     if (!ent || ent.product) {
-      var pf = ent ? ent.product : null, disc = A.avgDiscount(), fm = A.forecastMap('اجماعی', c);
+      var pf = ent ? ent.product : null, disc = A.avgDiscount(), fm = A.forecastMap(A.planVersion(c), c);
       var ov = fut.map(function (p) {
         var t = 0;
         fm.forEach(function (mm, pid) {
